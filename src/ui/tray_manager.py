@@ -4,6 +4,7 @@ import threading
 import sys
 import pathlib
 import logging
+import os
 
 class TrayManager:
     """
@@ -25,9 +26,17 @@ class TrayManager:
 
     def _load_dynamic_assets(self):
         try:
-            self.img_standby = Image.open(self._get_asset_path("standby.ico"))
-            self.img_progress = Image.open(self._get_asset_path("progress.ico"))
-            self.img_alert = Image.open(self._get_asset_path("alert.ico"))
+            # Tenta primeiramente carregar a logomarca nativa injetada na raiz
+            logo_path = os.path.normpath(os.path.join(self._get_asset_path(""), "..", "..", "poneglyph-logo.ico"))
+            if os.path.exists(logo_path):
+                logo_img = Image.open(logo_path)
+                self.img_standby = logo_img
+                self.img_progress = logo_img
+                self.img_alert = logo_img
+            else:
+                self.img_standby = Image.open(self._get_asset_path("standby.ico"))
+                self.img_progress = Image.open(self._get_asset_path("progress.ico"))
+                self.img_alert = Image.open(self._get_asset_path("alert.ico"))
         except Exception:
             logging.warning("Assets físicos .ico nativos não injetados! Simulando imagens em RAM para evitar quebra.")
             self.img_standby = Image.new('RGB', (64, 64), color='green')

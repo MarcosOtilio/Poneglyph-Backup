@@ -62,9 +62,9 @@ class SecurityManager:
         import ntsecuritycon as con
         
         try:
-            # SIDs Nativos Fundacionais (Well-known SIDs Windows)
-            system_sid, _, _ = win32security.LookupAccountName("", "SYSTEM")
-            admins_sid, _, _ = win32security.LookupAccountName("", "Administrators")
+            # SIDs Nativos Fundacionais (Well-known SIDs Windows independente do Idioma do SO)
+            system_sid = win32security.CreateWellKnownSid(win32security.WinLocalSystemSid, None)
+            admins_sid = win32security.CreateWellKnownSid(win32security.WinBuiltinAdministratorsSid, None)
             
             # Instancia uma DACL (Access Control List) completamente vazia e hostil
             dacl = win32security.ACL()

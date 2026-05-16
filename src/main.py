@@ -18,10 +18,15 @@ def main():
     
     # 1. Validação de Privilégio UAC Obrigatória (Security First)
     if not is_admin():
-        # Mesmo com --uac-admin embutido pelo PyInstaller, validamos em ambiente de código raw (dev)
-        logging.critical("Permissões de Administrador Ausentes. Abortando inicialização.")
-        ctypes.windll.user32.MessageBoxW(0, "O Poneglyph Backup exige elevação UAC (Administrador) para operar travas de Ransomware NTFS e chaves Fernet.\nClique com Botão Direito e vá em 'Executar como Administrador'.", "Acesso Negado (UAC)", 0x10)
-        sys.exit(1)
+        logging.warning("Permissões de Administrador Ausentes. Tentando elevação UAC nativa...")
+        try:
+            if sys.argv[0].endswith('.py'):
+                ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.executable, " ".join([f'"{sys.argv[0]}"'] + sys.argv[1:]), None, 1)
+            else:
+                ctypes.windll.shell32.ShellExecuteW(None, "runas", sys.argv[0], " ".join(sys.argv[1:]), None, 1)
+        except Exception as e:
+            ctypes.windll.user32.MessageBoxW(0, f"Falha ao solicitar privilégios de Administrador.\n{str(e)}", "Acesso Negado (UAC)", 0x10)
+        sys.exit(0)
 
     # 2. Parse de Argumentos Ocultos (Recebendo ordens do shell:startup)
     parser = argparse.ArgumentParser(description="Poneglyph Backup Engine")

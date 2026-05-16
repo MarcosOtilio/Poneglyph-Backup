@@ -58,20 +58,22 @@ class SQLServerBackupEngine(BaseBackupEngine):
             query = f"DBCC CHECKDB ('{self.database}') WITH NO_INFOMSGS, ALL_ERRORMSGS"
             cursor.execute(query)
             
-            # Se o fetch contiver linhas, a estrutura relacional do banco relata defeitos.
-            rows = cursor.fetchall()
-            
+            try:
+                rows = cursor.fetchall()
+            except Exception:
+                rows = []
+                
             if rows:
                 errors = str(rows)
                 logging.error(f"CORRUPÇÃO FÍSICA/LÓGICA DETECTADA! Dump Abortado. Detalhes: {errors}")
-                return False
+                raise Exception(f"DBCC relatou falhas: {errors}")
                 
             logging.info("Tabelas Íntegras: Certificação DBCC CHECKDB concluída sem falhas.")
             return True
             
         except pyodbc.Error as e:
             logging.error(f"Exception crítica em ambiente relacional: {e}")
-            return False
+            raise Exception(f"Erro ODBC durante DBCC CHECKDB: {e}")
         finally:
             cursor.close()
 
@@ -97,6 +99,39 @@ class SQLServerBackupEngine(BaseBackupEngine):
             logging.error(f"Erro fatal na extração do `.bak`: {e}")
             raise Exception("Falha T-SQL de dump bloqueada por I/O.")
         finally:
+            cursor.close()
+
+    def execute_restore(self, source_path: str):
+        """Restauração Física (Replace) do Banco a partir de um Dump .bak."""
+        if not self.connection:
+            raise ConnectionError("Falha: Sessão SQL não ativa.")
+            
+        logging.info(f"Iniciando injeção T-SQL a partir de: '{source_path}' para sobrescrever '{self.database}'")
+        
+        # O banco precisa ser desconectado de outros usuários antes do restore
+        cursor = self.connection.cursor()
+        try:
+            # Alterna pro master para evitar locks e fecha as conexões ativas
+            self.connection.autocommit = True
+            cursor.execute("USE master")
+            cursor.execute(f"ALTER DATABASE [{self.database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE")
+            
+            # Restaura por cima usando REPLACE
+            query = f"RESTORE DATABASE [{self.database}] FROM DISK = '{source_path}' WITH REPLACE"
+            cursor.execute(query)
+            
+            while cursor.nextset(): pass
+            
+            # Retorna pra MULTI_USER
+            cursor.execute(f"ALTER DATABASE [{self.database}] SET MULTI_USER")
+            logging.info("Transação T-SQL concluída e banco restaurado com sucesso.")
+        except pyodbc.Error as e:
+            logging.error(f"Erro fatal durante a injeção do Restore: {e}")
+            try: cursor.execute(f"ALTER DATABASE [{self.database}] SET MULTI_USER")
+            except: pass
+            raise Exception(f"Falha ao Restaurar (T-SQL / I-O): {e}")
+        finally:
+            self.connection.autocommit = False
             cursor.close()
 
     def disconnect(self):

@@ -12,7 +12,7 @@ call venv\Scripts\activate.bat
 
 echo Invocando PyInstaller (OneDir Mode)...
 :: CORREÇÃO: Forçando o uso do PyInstaller estritamente de dentro da venv de 32-bits
-".\venv\Scripts\pyinstaller.exe" --noconfirm --windowed --uac-admin --add-data "src/assets;assets" --collect-all customtkinter --name "PoneglyphBackup" "src/main.py"
+".\venv\Scripts\pyinstaller.exe" --noconfirm --windowed --uac-admin --icon="poneglyph-logo.ico" --add-data "src/assets;assets" --collect-all customtkinter --name "PoneglyphBackup" "src/main.py"
 
 echo Rotina de Empacotamento de Saida Final...
 if exist "dist\PoneglyphBackup" (

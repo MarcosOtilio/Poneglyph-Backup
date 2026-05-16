@@ -5,7 +5,7 @@ O **Poneglyph Backup** é uma solução de backup open-source (Licença MIT) des
 
 ## 2. Histórias de Usuário (User Stories)
 - **US01:** Como administrador de banco de dados, quero que a ferramenta valide a integridade do banco (DBCC CHECKDB) antes da compressão. Caso aprovado, o dump deve ser comprimido (ZSTD) e salvo exclusivamente com a extensão proprietária e mascarada **`.pgb`** (Poneglyph Backup Package).
-- **US02:** Como usuário do sistema, quero que a aplicação execute assincronamente em segundo plano no *System Tray*, alternando seu ícone (em formato nativo `.ico` armazenado dinamicamente em `/src/assets/`) para refletir estados (Standby, Progresso, Erro Crítico), para acompanhamento não obstrusivo.
+- **US02:** Como usuário do sistema, quero que a aplicação execute assincronamente em segundo plano no *System Tray*, alternando seu ícone (em formato nativo `.ico` armazenado dinamicamente em `/src/assets/`) para refletir estados (Standby, Progresso, Erro Crítico), para acompanhamento não obstrutivo.
 - **US03:** Como gestor de TI, quero aplicar políticas de retenção GFS em destino de armazenamento (local ou rede mapeada), para otimização de disco sem perder o histórico essencial (Diário, Semanal e Mensal).
 - **US04:** Como especialista em segurança, exijo que as credenciais sensíveis (senhas do banco) persistidas no arquivo de configuração local estejam fortemente criptografadas em repouso.
 - **US05:** Como sysadmin, preciso que o aplicativo injete seu atalho nativo no diretório `shell:startup` exigindo elevação administrativa (UAC), de modo que funcione e possa criar regras de permissões restritas em pastas (ACLs para evitar Ransomware) mesmo em versões customizadas como o Windows Lite.

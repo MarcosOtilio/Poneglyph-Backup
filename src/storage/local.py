@@ -40,8 +40,12 @@ class LocalStorageEngine(BaseStorageEngine):
 
             # Propagação I/O para N diretórios (Disco mecânico primário, HD Externo, SMB)
             for dest_dir in destinations:
-                if not os.path.exists(dest_dir):
-                    os.makedirs(dest_dir, exist_ok=True)
+                try:
+                    if not os.path.exists(dest_dir):
+                        os.makedirs(dest_dir, exist_ok=True)
+                except OSError as e:
+                    logging.error(f"Local de destino inacessível ou falha de permissão: {dest_dir}. Erro: {e}")
+                    raise Exception(f"Local de destino inacessível: {dest_dir}. Verifique as permissões de acesso da rede ou se o disco externo está conectado.")
                 
                 final_path = os.path.join(dest_dir, filename)
                 shutil.copy2(temp_pgb_path, final_path)
@@ -62,3 +66,26 @@ class LocalStorageEngine(BaseStorageEngine):
                 os.remove(source_file_path)
                 
         return final_paths
+
+    def extract_backup(self, pgb_path: str, output_dir: str) -> str:
+        """Pipeline reverso: Decomprime um pacote fechado Poneglyph (.pgb) de volta ao formato bruto (.bak)."""
+        if not os.path.exists(pgb_path):
+            raise FileNotFoundError(f"Pacote PGB Inacessível: {pgb_path}")
+            
+        filename = os.path.basename(pgb_path).replace(".pgb", ".bak")
+        temp_bak_path = os.path.join(output_dir, filename)
+        
+        logging.info(f"Revertendo blindagem ZSTD: '{pgb_path}' -> '{temp_bak_path}'")
+        try:
+            dctx = zstd.ZstdDecompressor()
+            with open(pgb_path, 'rb') as f_in:
+                with open(temp_bak_path, 'wb') as f_out:
+                    dctx.copy_stream(f_in, f_out)
+            logging.info("Reversão concluída com sucesso. Payload T-SQL exposto.")
+            return temp_bak_path
+        except Exception as e:
+            logging.error(f"Falha de integridade durante a extração ZSTD: {e}")
+            if os.path.exists(temp_bak_path):
+                try: os.remove(temp_bak_path)
+                except: pass
+            raise Exception(f"Falha na descompressão do pacote: O arquivo pode estar corrompido ou inacessível. Detalhe: {e}")

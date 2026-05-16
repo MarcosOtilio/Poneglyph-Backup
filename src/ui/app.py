@@ -37,7 +37,9 @@ class DynamicListFrame(ctk.CTkFrame):
         entry = ctk.CTkEntry(row, justify="left" if self.is_path else "center", fg_color=("#F9FAFB", "#374151"), border_width=0, text_color=("#111827", "#F9FAFB"))
         entry.pack(side="left", fill="x", expand=True, padx=(0, 5))
         entry.insert(0, text)
-        if not self.is_path:
+        if self.is_path:
+            entry.configure(state="disabled")
+        else:
             entry.bind('<KeyRelease>', lambda e, w=entry: self._time_mask(e, w))
         btn_del = ctk.CTkButton(row, text="X", width=30, fg_color="transparent", text_color="#E74C3C", hover_color=("#FEE2E2", "#7F1D1D"), 
                                 command=lambda r=row, e=entry: self._delete_row(r, e))
@@ -73,7 +75,7 @@ class App(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("Poneglyph Backup - Enterprise")
-        self.geometry("1150x800")
+        self.geometry("1050x700")
         
         self.config_mgr = ConfigManager()
         ctk.set_appearance_mode(self.config_mgr.get("theme", "Light"))
@@ -86,6 +88,12 @@ class App(ctk.CTk):
         
         self.active_conn_idx = 0
         self._build_ui()
+        
+        # Injeção da Logomarca nativa
+        icon_path = os.path.join(self._get_assets_path(), "..", "poneglyph-logo.ico")
+        if os.path.exists(icon_path):
+            try: self.iconbitmap(os.path.normpath(icon_path))
+            except: pass
         self.switch_view("backup")
         self.update_logs_grid()
 
@@ -121,8 +129,10 @@ class App(ctk.CTk):
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
         
-        lbl_logo = ctk.CTkLabel(self.sidebar, text=" PONEGLYPH", image=self._load_icon("backup.png", (30,30)), compound="left", font=ctk.CTkFont(size=22, weight="bold"), text_color="#FFFFFF")
-        lbl_logo.pack(pady=(40, 50))
+        logo_bg = ctk.CTkFrame(self.sidebar, fg_color="transparent", corner_radius=0)
+        logo_bg.pack(pady=(30, 40), padx=20, fill="x")
+        self.logo_label = ctk.CTkLabel(logo_bg, text="", image=self._load_icon("logomarca.png", (140, 40)))
+        self.logo_label.pack(pady=15)
         
         self.btn_backup = self._create_nav_button("  BACKUP", "backup", "backup.png")
         self.btn_settings = self._create_nav_button("  CONEXÃO", "settings", "connection.png")
@@ -138,30 +148,27 @@ class App(ctk.CTk):
         self.main_container = ctk.CTkFrame(self, fg_color=("#F2F4F7", "#1E1E1E"), corner_radius=0)
         self.main_container.pack(side="left", fill="both", expand=True)
         
-        # Header (Top Bar)
-        self.header = ctk.CTkFrame(self.main_container, fg_color="transparent")
-        self.header.pack(fill="x", padx=40, pady=(30, 10))
-        
-        ctk.CTkLabel(self.header, text="Backups", font=ctk.CTkFont(size=32, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(side="left")
-        
-        self.btn_add_conn = ctk.CTkButton(self.header, text="Add backup", image=self._load_icon("backup.png", (20,20)), compound="left", fg_color="transparent", text_color=("#3B82F6", "#60A5FA"), hover_color=("#E5E7EB", "#374151"), border_width=0, font=ctk.CTkFont(size=14, weight="bold"), command=self._action_new_conn)
-        self.btn_add_conn.pack(side="right")
-        self.btn_del_conn = ctk.CTkButton(self.header, text="Excluir", image=self._load_icon("delete.png", (20,20)), compound="left", font=ctk.CTkFont(size=14), fg_color="transparent", text_color="#E74C3C", hover_color=("#E5E7EB", "#374151"), border_width=0, command=self._action_del_conn)
-        self.btn_del_conn.pack(side="right", padx=10)
-        
-        self.btn_import_conn = ctk.CTkButton(self.header, text="Importar", image=self._load_icon("import.png", (20,20)), compound="left", font=ctk.CTkFont(size=14), fg_color="transparent", text_color=("#6B7280", "#9CA3AF"), hover_color=("#E5E7EB", "#374151"), border_width=0, command=self.action_import_conn)
-        self.btn_import_conn.pack(side="right", padx=5)
-        self.btn_export_conn = ctk.CTkButton(self.header, text="Exportar", image=self._load_icon("export.png", (20,20)), compound="left", font=ctk.CTkFont(size=14), fg_color="transparent", text_color=("#6B7280", "#9CA3AF"), hover_color=("#E5E7EB", "#374151"), border_width=0, command=self.action_export_conn)
-        self.btn_export_conn.pack(side="right", padx=5)
-        
-        # Profile Selector Bar
+        # Profile Selector Bar & Management (Header agrupado)
         self.profile_bar = ctk.CTkFrame(self.main_container, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=8, border_width=1, border_color=("#E5E7EB", "#374151"))
-        self.profile_bar.pack(fill="x", padx=40, pady=(0, 20))
+        self.profile_bar.pack(fill="x", padx=40, pady=(30, 20))
         
-        ctk.CTkLabel(self.profile_bar, text="This computer:", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#4B5563", "#9CA3AF")).pack(side="left", padx=15, pady=10)
+        ctk.CTkLabel(self.profile_bar, text="Conexão:", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#4B5563", "#9CA3AF")).pack(side="left", padx=(15, 5), pady=15)
         self.conn_var = ctk.StringVar()
-        self.combo_conns = ctk.CTkOptionMenu(self.profile_bar, variable=self.conn_var, command=self._on_connection_selected, width=300, fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"), button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280"))
-        self.combo_conns.pack(side="left", padx=5, pady=10)
+        self.combo_conns = ctk.CTkOptionMenu(self.profile_bar, variable=self.conn_var, command=self._on_connection_selected, width=220, fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"), button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280"))
+        self.combo_conns.pack(side="left", padx=5, pady=15)
+        
+        # Botões de gerenciamento
+        self.btn_add_conn = ctk.CTkButton(self.profile_bar, text="Novo", image=self._load_icon("new_conn.png", (16,16)), compound="left", fg_color="transparent", text_color=("#3B82F6", "#60A5FA"), hover_color=("#E5E7EB", "#374151"), border_width=0, font=ctk.CTkFont(size=14, weight="bold"), width=70, command=self._action_new_conn)
+        self.btn_add_conn.pack(side="left", padx=5)
+        
+        self.btn_del_conn = ctk.CTkButton(self.profile_bar, text="Excluir", image=self._load_icon("delete.png", (16,16)), compound="left", font=ctk.CTkFont(size=14), fg_color="transparent", text_color="#E74C3C", hover_color=("#E5E7EB", "#374151"), border_width=0, width=70, command=self._action_del_conn)
+        self.btn_del_conn.pack(side="left", padx=5)
+        
+        self.btn_export_conn = ctk.CTkButton(self.profile_bar, text="Exportar", image=self._load_icon("export.png", (16,16)), compound="left", font=ctk.CTkFont(size=14), fg_color="transparent", text_color=("#6B7280", "#9CA3AF"), hover_color=("#E5E7EB", "#374151"), border_width=0, width=70, command=self.action_export_conn)
+        self.btn_export_conn.pack(side="right", padx=(5, 15))
+        
+        self.btn_import_conn = ctk.CTkButton(self.profile_bar, text="Importar", image=self._load_icon("import.png", (16,16)), compound="left", font=ctk.CTkFont(size=14), fg_color="transparent", text_color=("#6B7280", "#9CA3AF"), hover_color=("#E5E7EB", "#374151"), border_width=0, width=70, command=self.action_import_conn)
+        self.btn_import_conn.pack(side="right", padx=5)
         
         # Views Container
         self.views_container = ctk.CTkFrame(self.main_container, fg_color="transparent")
@@ -237,63 +244,75 @@ class App(ctk.CTk):
         
         self.btn_run_main = ctk.CTkButton(footer, text="Executar Agora", fg_color="transparent", text_color=("#3B82F6", "#60A5FA"), border_color=("#3B82F6", "#60A5FA"), border_width=2, hover_color=("#EFF6FF", "#1E3A8A"), font=ctk.CTkFont(size=14, weight="bold"), height=40, command=self.action_manual_backup)
         self.btn_run_main.pack(side="right", padx=10)
+        
+        self.btn_restore = ctk.CTkButton(footer, text="Restaurar", fg_color="transparent", text_color=("#F59E0B", "#FCD34D"), border_color=("#F59E0B", "#FCD34D"), border_width=2, hover_color=("#FEF3C7", "#78350F"), font=ctk.CTkFont(size=14, weight="bold"), height=40, command=self.action_restore_backup)
+        self.btn_restore.pack(side="right", padx=10)
 
     def _build_view_settings(self):
-        card = ctk.CTkScrollableFrame(self.view_settings, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
-        card.pack(fill="both", expand=True)
-        
-        ctk.CTkLabel(card, text="Credenciais de Acesso (SQL Server)", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", padx=20, pady=(20, 10))
-        
-        grid = ctk.CTkFrame(card, fg_color="transparent")
-        grid.pack(fill="x", padx=20)
-        
-        def make_label(r, c, txt): ctk.CTkLabel(grid, text=txt, text_color=("#4B5563", "#9CA3AF")).grid(row=r, column=c, sticky="e", padx=10, pady=10)
-        
-        make_label(0, 0, "Nome do Perfil:")
-        self.entry_name = ctk.CTkEntry(grid, width=220, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_name.grid(row=0, column=1, sticky="w", pady=10)
-        
-        make_label(1, 0, "Host / IP:")
-        self.entry_host = ctk.CTkEntry(grid, width=220, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_host.grid(row=1, column=1, sticky="w", pady=10)
-        
-        make_label(1, 2, "Porta:")
-        self.entry_port = ctk.CTkEntry(grid, width=120, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_port.grid(row=1, column=3, sticky="w", pady=10)
-        
-        make_label(2, 0, "Nome do Banco:")
-        self.entry_db = ctk.CTkEntry(grid, width=220, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_db.grid(row=2, column=1, sticky="w", pady=10)
-        
-        make_label(2, 2, "Instância:")
-        self.entry_instance = ctk.CTkEntry(grid, width=160, placeholder_text="Opcional", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_instance.grid(row=2, column=3, sticky="w", pady=10)
-        
-        make_label(3, 0, "Usuário (Admin):")
-        self.entry_user = ctk.CTkEntry(grid, width=220, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_user.grid(row=3, column=1, sticky="w", pady=10)
-        
-        make_label(3, 2, "Nova Senha:")
-        frame_pwd = ctk.CTkFrame(grid, fg_color="transparent")
-        frame_pwd.grid(row=3, column=3, sticky="w", pady=10)
-        self.entry_pass = ctk.CTkEntry(frame_pwd, width=120, show="*", placeholder_text="Omitida", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_pass.pack(side="left")
-        self.btn_eye = ctk.CTkButton(frame_pwd, text="", image=self._load_icon("eye.png", (16,16)), width=35, fg_color=("#E5E7EB", "#4B5563"), text_color=("#111827", "#F9FAFB"), hover_color=("#D1D5DB", "#6B7280"), command=self._toggle_pwd)
-        self.btn_eye.pack(side="left", padx=(5, 0))
-        
-        ctk.CTkFrame(card, height=1, fg_color=("#E5E7EB", "#374151")).pack(fill="x", padx=20, pady=20)
-        
-        self.dest_list = DynamicListFrame(card, "Destinos do Backup", [], add_text="+ Local", is_path=True, title_font=ctk.CTkFont(size=14, weight="bold"))
-        self.dest_list.pack(fill="both", expand=True, padx=20, pady=(0, 20))
-        
-        action_bar = ctk.CTkFrame(card, fg_color="transparent")
-        action_bar.pack(fill="x", padx=20, pady=20)
+        action_bar = ctk.CTkFrame(self.view_settings, fg_color="transparent")
+        action_bar.pack(side="bottom", fill="x", pady=20)
         
         self.btn_test = ctk.CTkButton(action_bar, text="Testar Conexão", image=self._load_icon("test.png", (20,20)), compound="left", font=ctk.CTkFont(size=14, weight="bold"), fg_color="transparent", text_color=("#F59E0B", "#FCD34D"), border_color=("#F59E0B", "#FCD34D"), border_width=2, hover_color=("#FEF3C7", "#78350F"), command=self.action_test_connection, height=40)
         self.btn_test.pack(side="left")
         self.btn_save_conn = ctk.CTkButton(action_bar, text="Salvar Configuração", fg_color=("#3B82F6", "#3B82F6"), hover_color=("#2563EB", "#2563EB"), text_color="white", command=self.save_connections, height=40)
         self.btn_save_conn.pack(side="right")
-
+        
+        card = ctk.CTkScrollableFrame(self.view_settings, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
+        card.pack(side="top", fill="both", expand=True, pady=(0, 10))
+        
+        main_grid = ctk.CTkFrame(card, fg_color="transparent")
+        main_grid.pack(fill="both", expand=True, padx=20, pady=20)
+        main_grid.grid_columnconfigure(0, weight=1)
+        main_grid.grid_columnconfigure(1, weight=1)
+        
+        col1 = ctk.CTkFrame(main_grid, fg_color="transparent")
+        col1.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        
+        col2 = ctk.CTkFrame(main_grid, fg_color="transparent")
+        col2.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        
+        ctk.CTkLabel(col1, text="Credenciais de Acesso (SQL Server)", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(0, 10))
+        
+        grid = ctk.CTkFrame(col1, fg_color="transparent")
+        grid.pack(fill="x")
+        
+        def make_label(r, c, txt): ctk.CTkLabel(grid, text=txt, text_color=("#4B5563", "#9CA3AF")).grid(row=r, column=c, sticky="e", padx=10, pady=8)
+        
+        make_label(0, 0, "Perfil:")
+        self.entry_name = ctk.CTkEntry(grid, width=250, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_name.grid(row=0, column=1, sticky="w", pady=8, padx=(0, 10))
+        
+        make_label(1, 0, "Host/IP:")
+        self.entry_host = ctk.CTkEntry(grid, width=250, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_host.grid(row=1, column=1, sticky="w", pady=8, padx=(0, 10))
+        
+        make_label(2, 0, "Porta:")
+        self.entry_port = ctk.CTkEntry(grid, width=100, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_port.grid(row=2, column=1, sticky="w", pady=8)
+        
+        make_label(3, 0, "Banco:")
+        self.entry_db = ctk.CTkEntry(grid, width=250, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_db.grid(row=3, column=1, sticky="w", pady=8, padx=(0, 10))
+        
+        make_label(4, 0, "Instância:")
+        self.entry_instance = ctk.CTkEntry(grid, width=250, placeholder_text="Opcional", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_instance.grid(row=4, column=1, sticky="w", pady=8)
+        
+        make_label(5, 0, "Usuário:")
+        self.entry_user = ctk.CTkEntry(grid, width=250, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_user.grid(row=5, column=1, sticky="w", pady=8, padx=(0, 10))
+        
+        make_label(6, 0, "Senha:")
+        frame_pwd = ctk.CTkFrame(grid, fg_color="transparent")
+        frame_pwd.grid(row=6, column=1, sticky="w", pady=8)
+        self.entry_pass = ctk.CTkEntry(frame_pwd, width=210, show="*", placeholder_text="Omitida", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_pass.pack(side="left")
+        self.btn_eye = ctk.CTkButton(frame_pwd, text="", image=self._load_icon("eye.png", (16,16)), width=35, fg_color=("#E5E7EB", "#4B5563"), text_color=("#111827", "#F9FAFB"), hover_color=("#D1D5DB", "#6B7280"), command=self._toggle_pwd)
+        self.btn_eye.pack(side="left", padx=(5, 0))
+        
+        self.dest_list = DynamicListFrame(col2, "Destinos do Backup", [], add_text="+ Local", is_path=True, title_font=ctk.CTkFont(size=14, weight="bold"))
+        self.dest_list.pack(fill="both", expand=True)
+        
     def _toggle_pwd(self):
         if self.entry_pass.cget("show") == "*":
             self.entry_pass.configure(show=""); self.btn_eye.configure(image=self._load_icon("eye_off.png", (16,16))) 
@@ -301,66 +320,81 @@ class App(ctk.CTk):
             self.entry_pass.configure(show="*"); self.btn_eye.configure(image=self._load_icon("eye.png", (16,16))) 
 
     def _build_view_automation(self):
-        card = ctk.CTkScrollableFrame(self.view_automation, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
-        card.pack(fill="both", expand=True)
-        
-        self.sched_list = DynamicListFrame(card, "Cronograma Automático (HH:MM)", [], add_text="+ Horário", is_path=False, title_font=ctk.CTkFont(size=14, weight="bold"))
-        self.sched_list.pack(fill="x", padx=20, pady=20)
-        
-        ctk.CTkFrame(card, height=1, fg_color=("#E5E7EB", "#374151")).pack(fill="x", padx=20, pady=10)
-        
-        ctk.CTkLabel(card, text="Retenção e Expurgo (Limpeza)", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", padx=20, pady=(10, 5))
-        
-        self.container_retention = ctk.CTkFrame(card, fg_color="transparent")
-        self.container_retention.pack(fill="x", padx=0, pady=0)
-        
-        self.retention_mode = ctk.CTkOptionMenu(self.container_retention, values=["QUANTITY", "AGE", "GFS"], command=self._on_retention_mode_change, width=200, fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"), button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280"))
-        self.retention_mode.pack(anchor="w", padx=20, pady=10)
-        
-        self.frame_qty = ctk.CTkFrame(self.container_retention, fg_color="transparent")
-        ctk.CTkLabel(self.frame_qty, text="Manter os últimos X backups:").pack(side="left", padx=(20, 5))
-        self.entry_qty = ctk.CTkEntry(self.frame_qty, width=80, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_qty.pack(side="left")
-        
-        self.frame_age = ctk.CTkFrame(self.container_retention, fg_color="transparent")
-        ctk.CTkLabel(self.frame_age, text="Apagar backups mais velhos que X dias:").pack(side="left", padx=(20, 5))
-        self.entry_age = ctk.CTkEntry(self.frame_age, width=80, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_age.pack(side="left")
-        
-        self.frame_gfs = ctk.CTkFrame(self.container_retention, fg_color="transparent")
-        btn_gfs_info = ctk.CTkButton(self.frame_gfs, text="O que é GFS?", image=self._load_icon("info.png", (16,16)), compound="left", font=ctk.CTkFont(size=14), width=100, fg_color="transparent", text_color=("#3B82F6", "#60A5FA"), hover_color=("#E5E7EB", "#374151"), command=self.show_gfs_info)
-        btn_gfs_info.grid(row=0, column=0, padx=(20, 10), pady=2)
-        
-        ctk.CTkLabel(self.frame_gfs, text="Diários:").grid(row=0, column=1, padx=(5, 5), pady=2)
-        self.entry_daily = ctk.CTkEntry(self.frame_gfs, width=60, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_daily.grid(row=0, column=2)
-        ctk.CTkLabel(self.frame_gfs, text="Semanais:").grid(row=0, column=3, padx=15, pady=2)
-        self.entry_weekly = ctk.CTkEntry(self.frame_gfs, width=60, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_weekly.grid(row=0, column=4)
-        ctk.CTkLabel(self.frame_gfs, text="Mensais:").grid(row=0, column=5, padx=15, pady=2)
-        self.entry_monthly = ctk.CTkEntry(self.frame_gfs, width=60, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_monthly.grid(row=0, column=6)
-        
-        ctk.CTkFrame(card, height=1, fg_color=("#E5E7EB", "#374151")).pack(fill="x", padx=20, pady=20)
-        
-        sec_frame = ctk.CTkFrame(card, fg_color="transparent")
-        sec_frame.pack(fill="x", padx=20)
-        self.switch_dbcc = ctk.CTkSwitch(sec_frame, text="DBCC CHECKDB de Segurança (Abortar se corrompido)", progress_color="#2ECC71")
-        self.switch_dbcc.pack(anchor="w", pady=5)
-            
-        timeout_f = ctk.CTkFrame(sec_frame, fg_color="transparent")
-        timeout_f.pack(anchor="w", pady=10)
-        ctk.CTkLabel(timeout_f, text="Timeout da Conexão ODBC (seg):").pack(side="left", padx=(0, 5))
-        self.entry_timeout = ctk.CTkEntry(timeout_f, width=80, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_timeout.pack(side="left")
-        
-        action_bar = ctk.CTkFrame(card, fg_color="transparent")
-        action_bar.pack(fill="x", padx=20, pady=20)
+        action_bar = ctk.CTkFrame(self.view_automation, fg_color="transparent")
+        action_bar.pack(side="bottom", fill="x", pady=20)
         
         self.btn_save_gfs = ctk.CTkButton(action_bar, text="Salvar Automação", fg_color=("#3B82F6", "#3B82F6"), hover_color=("#2563EB", "#2563EB"), text_color="white", command=self.save_gfs, height=40)
         self.btn_save_gfs.pack(side="right")
         self.btn_gfs_manual = ctk.CTkButton(action_bar, text="Forçar Expurgo", image=self._load_icon("force.png", (20,20)), compound="left", font=ctk.CTkFont(size=14, weight="bold"), fg_color="transparent", text_color=("#E67E22", "#F39C12"), border_color=("#E67E22", "#F39C12"), border_width=2, hover_color=("#FEF3C7", "#78350F"), command=self.action_manual_gfs, height=40)
         self.btn_gfs_manual.pack(side="left")
+
+        card = ctk.CTkScrollableFrame(self.view_automation, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
+        card.pack(side="top", fill="both", expand=True, pady=(0, 10))
+        
+        main_grid = ctk.CTkFrame(card, fg_color="transparent")
+        main_grid.pack(fill="both", expand=True, padx=20, pady=20)
+        main_grid.grid_columnconfigure(0, weight=1)
+        main_grid.grid_columnconfigure(1, weight=1)
+        
+        col1 = ctk.CTkFrame(main_grid, fg_color="transparent")
+        col1.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        
+        col2 = ctk.CTkFrame(main_grid, fg_color="transparent")
+        col2.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        
+        ctk.CTkLabel(col1, text="Retenção e Expurgo (Limpeza)", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(0, 5))
+        
+        self.container_retention = ctk.CTkFrame(col1, fg_color="transparent")
+        self.container_retention.pack(fill="x", padx=0, pady=0)
+        
+        self.retention_mode = ctk.CTkOptionMenu(self.container_retention, values=["QUANTITY", "AGE", "GFS"], command=self._on_retention_mode_change, width=200, fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"), button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280"))
+        self.retention_mode.pack(anchor="w", pady=10)
+        
+        self.frame_qty = ctk.CTkFrame(self.container_retention, fg_color="transparent")
+        ctk.CTkLabel(self.frame_qty, text="Manter os últimos X backups:").pack(side="left", padx=(0, 5))
+        self.entry_qty = ctk.CTkEntry(self.frame_qty, width=80, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_qty.pack(side="left")
+        
+        self.frame_age = ctk.CTkFrame(self.container_retention, fg_color="transparent")
+        ctk.CTkLabel(self.frame_age, text="Apagar backups mais velhos que X dias:").pack(side="left", padx=(0, 5))
+        self.entry_age = ctk.CTkEntry(self.frame_age, width=80, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_age.pack(side="left")
+        
+        self.frame_gfs = ctk.CTkFrame(self.container_retention, fg_color="transparent")
+        btn_gfs_info = ctk.CTkButton(self.frame_gfs, text="O que é GFS?", image=self._load_icon("info.png", (16,16)), compound="left", font=ctk.CTkFont(size=14), width=100, fg_color="transparent", text_color=("#3B82F6", "#60A5FA"), hover_color=("#E5E7EB", "#374151"), command=self.show_gfs_info)
+        btn_gfs_info.grid(row=0, column=0, padx=(0, 10), pady=2)
+        
+        ctk.CTkLabel(self.frame_gfs, text="Diários:").grid(row=1, column=0, sticky="e", padx=(5, 5), pady=2)
+        self.entry_daily = ctk.CTkEntry(self.frame_gfs, width=60, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_daily.grid(row=1, column=1)
+        ctk.CTkLabel(self.frame_gfs, text="Semanais:").grid(row=2, column=0, sticky="e", padx=5, pady=2)
+        self.entry_weekly = ctk.CTkEntry(self.frame_gfs, width=60, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_weekly.grid(row=2, column=1)
+        ctk.CTkLabel(self.frame_gfs, text="Mensais:").grid(row=3, column=0, sticky="e", padx=5, pady=2)
+        self.entry_monthly = ctk.CTkEntry(self.frame_gfs, width=60, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_monthly.grid(row=3, column=1)
+        
+        self.sched_list = DynamicListFrame(col2, "Cronograma Automático (HH:MM)", [], add_text="+ Horário", is_path=False, title_font=ctk.CTkFont(size=14, weight="bold"))
+        self.sched_list.pack(fill="both", expand=True)
+        
+        ctk.CTkFrame(col1, height=1, fg_color=("#E5E7EB", "#374151")).pack(fill="x", pady=15)
+        
+        sec_frame = ctk.CTkFrame(col1, fg_color="transparent")
+        sec_frame.pack(fill="x", pady=5)
+        
+        dbcc_container = ctk.CTkFrame(sec_frame, fg_color="transparent")
+        dbcc_container.pack(anchor="w", pady=5)
+        self.switch_dbcc = ctk.CTkSwitch(dbcc_container, text="DBCC CHECKDB de Segurança", progress_color="#2ECC71")
+        self.switch_dbcc.pack(side="left")
+        
+        btn_dbcc_info = ctk.CTkButton(dbcc_container, text="?", image=self._load_icon("info.png", (16,16)), compound="left", font=ctk.CTkFont(size=14, weight="bold"), width=30, fg_color="transparent", text_color=("#3B82F6", "#60A5FA"), hover_color=("#E5E7EB", "#374151"), command=self.show_dbcc_info)
+        btn_dbcc_info.pack(side="left", padx=(10, 0))
+        
+        timeout_f = ctk.CTkFrame(sec_frame, fg_color="transparent")
+        timeout_f.pack(anchor="w", pady=10)
+        ctk.CTkLabel(timeout_f, text="Timeout da Conexão ODBC (seg):").pack(side="left", padx=(0, 5))
+        self.entry_timeout = ctk.CTkEntry(timeout_f, width=80, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_timeout.pack(side="left")
 
     def _on_retention_mode_change(self, mode: str):
         self.frame_qty.pack_forget()
@@ -380,6 +414,16 @@ class App(ctk.CTk):
         )
         messagebox.showinfo("O que é Retenção GFS?", msg)
 
+    def show_dbcc_info(self):
+        msg = (
+            "DBCC CHECKDB (Database Console Command):\n\n"
+            "É uma rotina crítica de validação interna executada diretamente no motor do SQL Server.\n\n"
+            "• Verifica a integridade lógica e física de todos os objetos do banco de dados antes de iniciar a extração do backup.\n"
+            "• Garante que você nunca faça um backup de um banco de dados corrompido, evitando falsas sensações de segurança.\n"
+            "• Pode consumir recursos de processamento no servidor de banco de dados durante sua execução."
+        )
+        messagebox.showinfo("DBCC CHECKDB", msg)
+
     def _build_view_activity(self):
         frame_cards = ctk.CTkFrame(self.view_activity, fg_color="transparent")
         frame_cards.pack(fill="x", pady=(0, 15))
@@ -395,6 +439,14 @@ class App(ctk.CTk):
         self.lbl_status = make_card(frame_cards, "Status Global", ("#2ECC71", "#2ECC71"))
         self.lbl_storage = make_card(frame_cards, "Armazenamento", ("#111827", "#F9FAFB"))
         
+        filter_bar = ctk.CTkFrame(self.view_activity, fg_color="transparent")
+        filter_bar.pack(fill="x", pady=(0, 10))
+        ctk.CTkLabel(filter_bar, text="Filtrar Período:", font=ctk.CTkFont(weight="bold", size=14)).pack(side="left", padx=(5, 10))
+        self.combo_filter_logs = ctk.CTkOptionMenu(filter_bar, values=["Últimos 7 dias", "Últimos 15 dias", "Últimos 30 dias", "Todo o Período"], command=self._on_log_filter_change)
+        self.combo_filter_logs.pack(side="left")
+        self.combo_filter_logs.set("Últimos 7 dias")
+        self.log_filter_days = 7
+        
         card = ctk.CTkFrame(self.view_activity, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
         card.pack(fill="both", expand=True)
         
@@ -406,6 +458,41 @@ class App(ctk.CTk):
         self.tree.tag_configure("SUCCESS", foreground="#2ECC71") 
         self.tree.tag_configure("ERROR", foreground="#E74C3C")
         self.tree.pack(fill="both", expand=True, padx=2, pady=2)
+        
+        self.tree.bind("<Double-1>", self._on_activity_double_click)
+        self.current_logs_map = {}
+
+    def _on_log_filter_change(self, choice):
+        if choice == "Últimos 7 dias": self.log_filter_days = 7
+        elif choice == "Últimos 15 dias": self.log_filter_days = 15
+        elif choice == "Últimos 30 dias": self.log_filter_days = 30
+        else: self.log_filter_days = 0
+        self.update_logs_grid()
+
+    def _on_activity_double_click(self, event):
+        selection = self.tree.selection()
+        if not selection: return
+        item_id = selection[0]
+        log = self.current_logs_map.get(item_id)
+        if not log: return
+        
+        msg = f"Data: {log['timestamp']}\nBanco: {log['database_name']}\nStatus: {log['status']}\nIntegridade DBCC: {log['integrity_check']}\n\n"
+        if log.get("error_message"):
+            msg += f"=== DETALHES TÉCNICOS DA FALHA ===\n{log['error_message']}"
+        else:
+            msg += "Nenhuma falha registrada. Execução imaculada."
+            
+        # Cria janela de texto para suportar Tracebacks grandes
+        win = ctk.CTkToplevel(self)
+        win.title("Auditoria de Evento")
+        win.geometry("700x500")
+        win.transient(self)
+        win.grab_set()
+        
+        txt = ctk.CTkTextbox(win, wrap="word", font=ctk.CTkFont(size=13))
+        txt.pack(fill="both", expand=True, padx=10, pady=10)
+        txt.insert("1.0", msg)
+        txt.configure(state="disabled")
 
     def _refresh_conn_dropdown(self):
         conns = self._get_connections_list()
@@ -439,13 +526,22 @@ class App(ctk.CTk):
 
     def _action_del_conn(self):
         conns = self._get_connections_list()
-        if len(conns) <= 1: return messagebox.showwarning("Aviso", "O sistema precisa de pelo menos uma conexão.")
-        if messagebox.askyesno("Confirmar", "Tem certeza que deseja apagar este perfil?"):
+        if len(conns) <= 1: return messagebox.showwarning("Aviso", "O sistema precisa de pelo menos uma conexão ativa.")
+        
+        conn_name = self._get_active_conn().get('name', '')
+        
+        dialog = ctk.CTkInputDialog(text=f"Para confirmar a exclusão,\ndigite o nome exato do perfil:\n\n'{conn_name}'", title="Validação de Segurança")
+        user_input = dialog.get_input()
+        
+        if user_input == conn_name:
             cfg = self.config_mgr.current_config
             cfg["connections"].pop(self.active_conn_idx)
             self.config_mgr.save_config(cfg)
             self.active_conn_idx = 0
             self._refresh_conn_dropdown()
+            messagebox.showinfo("Sucesso", "Perfil de conexão excluído.")
+        elif user_input is not None:
+            messagebox.showerror("Acesso Negado", "Nome do perfil incorreto. Exclusão abortada para prevenir falha acidental.")
 
     def action_import_conn(self):
         file_path = filedialog.askopenfilename(filetypes=[("Arquivos JSON", "*.json")], title="Importar Configuração de Perfil")
@@ -537,15 +633,24 @@ class App(ctk.CTk):
         self.update()
         success, msg = self._test_connection_logic()
         self.btn_test.configure(text="⚡ Testar Conexão", state="normal")
-        if success: messagebox.showinfo("Sucesso", "Conexão com o banco efetuada!")
-        else: messagebox.showerror("Falha", f"Erro:\n{msg}")
+        if success: 
+            messagebox.showinfo("Sucesso", "Conexão com o banco efetuada!")
+            self.orchestrator.db_manager.log_event(self.entry_name.get() or "Novo Perfil", "SUCESSO", 0, "TESTE CONEXÃO", "Conexão de teste bem sucedida.")
+        else: 
+            messagebox.showerror("Falha", "Não foi possível conectar ao banco de dados. Verifique a aba de Atividades para detalhes técnicos.")
+            self.orchestrator.db_manager.log_event(self.entry_name.get() or "Novo Perfil", "FALHA CRÍTICA", 0, "TESTE CONEXÃO", msg)
+        self.update_logs_grid()
 
     def save_connections(self):
         self.btn_save_conn.configure(text="Validando...", state="disabled")
         self.update()
         success, msg = self._test_connection_logic()
         self.btn_save_conn.configure(text="Salvar Perfil", state="normal")
-        if not success: return messagebox.showerror("Validação Recusada", f"Erro ODBC:\n{msg}")
+        if not success: 
+            messagebox.showerror("Validação Recusada", "As credenciais fornecidas não acessam o banco. A configuração NÃO foi salva. Detalhes em Atividades.")
+            self.orchestrator.db_manager.log_event(self.entry_name.get() or "Novo Perfil", "FALHA CRÍTICA", 0, "VALIDAÇÃO PERFIL", msg)
+            self.update_logs_grid()
+            return
             
         cfg = self.config_mgr.current_config
         conn = cfg["connections"][self.active_conn_idx]
@@ -565,21 +670,29 @@ class App(ctk.CTk):
         messagebox.showinfo("Blindagem Ativa", "Perfil validado e salvo!")
 
     def save_gfs(self):
-        cfg = self.config_mgr.current_config
-        conn = cfg["connections"][self.active_conn_idx]
-        conn["schedules"] = self.sched_list.get_items()
-        conn["retention_type"] = self.retention_mode.get()
-        conn["retention_quantity"] = int(self.entry_qty.get() or 10)
-        conn["retention_age_days"] = int(self.entry_age.get() or 15)
-        conn["gfs_daily"] = int(self.entry_daily.get() or 7)
-        conn["gfs_weekly"] = int(self.entry_weekly.get() or 4)
-        conn["gfs_monthly"] = int(self.entry_monthly.get() or 12)
-        conn["require_dbcc"] = bool(self.switch_dbcc.get())
-        conn["timeout"] = int(self.entry_timeout.get() or 3600)
-        
-        self.config_mgr.save_config(cfg)
-        messagebox.showinfo("Configuração", "Automação salva.")
-        self.update_logs_grid() 
+        try:
+            cfg = self.config_mgr.current_config
+            conn = cfg["connections"][self.active_conn_idx]
+            conn_name = conn.get("name", "Desconhecido")
+            conn["schedules"] = self.sched_list.get_items()
+            conn["retention_type"] = self.retention_mode.get()
+            conn["retention_quantity"] = int(self.entry_qty.get() or 10)
+            conn["retention_age_days"] = int(self.entry_age.get() or 15)
+            conn["gfs_daily"] = int(self.entry_daily.get() or 7)
+            conn["gfs_weekly"] = int(self.entry_weekly.get() or 4)
+            conn["gfs_monthly"] = int(self.entry_monthly.get() or 12)
+            conn["require_dbcc"] = bool(self.switch_dbcc.get())
+            conn["timeout"] = int(self.entry_timeout.get() or 3600)
+            
+            self.config_mgr.save_config(cfg)
+            messagebox.showinfo("Configuração", "Automação salva com sucesso.")
+            self.orchestrator.db_manager.log_event(conn_name, "SUCESSO", 0, "CONFIGURAÇÃO", "Regras de automação atualizadas com sucesso.")
+            self.update_logs_grid() 
+        except Exception as e:
+            messagebox.showerror("Erro", "Houve um problema ao salvar as configurações. Verifique a aba de Atividades.")
+            import traceback
+            self.orchestrator.db_manager.log_event(conn_name, "FALHA CRÍTICA", 0, "CONFIGURAÇÃO", f"Erro:\n{traceback.format_exc()}")
+            self.update_logs_grid()
 
     def hide_to_tray(self): self.withdraw()
 
@@ -596,17 +709,46 @@ class App(ctk.CTk):
         if not conn: return
         self.orchestrator.execute_backup_batch([conn], is_manual=True)
 
+    def action_restore_backup(self):
+        conn = self._get_active_conn()
+        if not conn: return
+        
+        conn_name = conn.get("name", "Desconhecido")
+        db_name = conn.get("database", "Desconhecido")
+        
+        dialog = ctk.CTkInputDialog(text=f"ALERTA VERMELHO: O Restore irá substituir TODOS OS DADOS atuais do banco de dados '{db_name}'.\n\nPara confirmar a restauração neste destino,\ndigite o nome exato do perfil de conexão:\n\n'{conn_name}'", title="Validação de Segurança - RESTORE")
+        user_input = dialog.get_input()
+        
+        if user_input != conn_name:
+            if user_input is not None:
+                messagebox.showerror("Acesso Negado", "Nome do perfil incorreto. Operação de Restore abortada.")
+            return
+            
+        file_path = filedialog.askopenfilename(filetypes=[("Poneglyph Package", "*.pgb"), ("Arquivos Bak", "*.bak")], title="Selecione o pacote para Restauração")
+        if file_path:
+            self.orchestrator.execute_restore_batch(conn, file_path)
+
     def action_manual_gfs(self):
         conn = self._get_active_conn()
         if not conn: return
+        self.orchestrator.db_manager.log_event(conn.get('name', 'N/A'), "SUCESSO", 0, "EXPURGO", "Solicitação manual de expurgo disparada pelo usuário.")
+        self.update_logs_grid()
         self.orchestrator.force_gfs_cleanup_batch([conn])
 
     def update_logs_grid(self):
         for row in self.tree.get_children(): self.tree.delete(row)
+        self.current_logs_map.clear()
+        
+        from datetime import datetime, timedelta
+        cutoff_date = (datetime.now() - timedelta(days=self.log_filter_days)).strftime("%Y-%m-%d %H:%M:%S") if getattr(self, 'log_filter_days', 0) > 0 else None
+        
         for log in self.orchestrator.db_manager.get_logs():
+            if cutoff_date and log["timestamp"] < cutoff_date:
+                continue
             sz_mb = f"{log['file_size_bytes'] / (1024**2):.2f} MB" if log['file_size_bytes'] else "0.00 MB"
             tag = "ERROR" if log["status"] in ["FALHA CRÍTICA", "FALHA"] else "SUCCESS"
-            self.tree.insert("", "end", values=(log["timestamp"], log["database_name"], log["status"], sz_mb, log["integrity_check"]), tags=(tag,))
+            row_id = self.tree.insert("", "end", values=(log["timestamp"], log["database_name"], log["status"], sz_mb, log["integrity_check"]), tags=(tag,))
+            self.current_logs_map[row_id] = log
         self._update_telemetry()
 
     def _update_telemetry(self):

@@ -70,7 +70,7 @@ class DatabaseManager:
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         cursor.execute('''
-            SELECT id, timestamp, database_name, status, file_size_bytes, integrity_check, error_message 
+            SELECT id, datetime(timestamp, 'localtime'), database_name, status, file_size_bytes, integrity_check, error_message 
             FROM audit_logs ORDER BY timestamp DESC
         ''')
         rows = cursor.fetchall()
