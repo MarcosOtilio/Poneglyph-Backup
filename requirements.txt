@@ -1,0 +1,8 @@
+customtkinter
+pyodbc
+cryptography
+pystray
+pywin32
+zstandard
+pillow
+pytest
