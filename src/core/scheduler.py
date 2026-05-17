@@ -19,14 +19,14 @@ class RetentionEngine:
         if not backups: return
         backups.sort(key=lambda x: x["datetime"], reverse=True)
 
-        retention_type = config.get("retention_type", "QUANTITY")
+        retention_type = config.get("retention_type", "Quantidade")
         to_delete = []
 
-        if retention_type == "QUANTITY":
+        if retention_type == "Quantidade":
             limit = config.get("retention_quantity", 10)
             if len(backups) > limit: to_delete = backups[limit:]
 
-        elif retention_type == "AGE":
+        elif retention_type == "Dias":
             age_days = config.get("retention_age_days", 15)
             import datetime as dt_module
             cutoff_date = datetime.now() - dt_module.timedelta(days=age_days)

@@ -17,15 +17,15 @@ Conforme as diretrizes do ambiente operacional corporativo, as seguintes políti
 - **`orchestrator.py`:** Classe singleton que gerencia o ciclo de vida global. Ela instancia o Driver, dispara a validação de integridade (DBCC), envia os arquivos ao Storage Engine e registra transações no banco de logs SQLite.
 - **`scheduler.py`:** Thread paralela (`daemon`) que avalia as janelas de manutenção cadastradas na interface e dispara jobs proativamente.
 - **`security.py`:** Módulo de segurança atuando em dois níveis: (1) Chamadas Win32 API para aplicar *Access Control Lists* (ACLs) anti-ransomware nos backups; (2) Provedor de chaves Fernet para criptografar strings de conexão e os dados sensíveis inseridos no banco SQLite de auditoria.
-- **`startup.py`:** Implementa a lógica resiliente de inicialização, injetando atalhos nativos (`.lnk`) com elevação de privilégio na pasta raiz `shell:startup`.
+- **`config.py`:** Gerencia as configurações globais (JSON) e a injeção via `winreg` para inicialização automática no Windows com suporte à execução invisível (Minimizado na Bandeja).
 
 ### 3.2. Módulo de Drivers (`/drivers`)
 - **Abstração (`base.py`):** Define a classe base abstrata `BaseBackupEngine` exigindo métodos como `validate_integrity()` e `export()`.
-- **Implementação (`sql_server.py`):** Instância concreta que utiliza `pyodbc` 32-bits para lançar queries `BACKUP DATABASE` nativas e rodar validações estruturais no servidor alvo.
+- **Implementação (`sql_server.py`):** Instância concreta que utiliza `pyodbc` 32-bits para lançar queries `BACKUP DATABASE` nativas e rodar validações estruturais no servidor alvo. (Módulo preparado para extensão `mongo.py`).
 
 ### 3.3. Módulo de Storage (`/storage`)
 - **Abstração (`base.py`):** Classe `BaseStorageEngine` contendo as regras de transporte `save_backup()` e de expurgo `apply_gfs_retention()`.
-- **Implementação (`local.py`):** Responsável por mover/zipar os arquivos extraídos para os destinos (HD local ou volume de rede SMB), aplicando ativamente o histórico rotativo GFS (Grandfather-Father-Son).
+- **Implementação (`local.py`):** Responsável por encapsular arquivos SQL e pastas extras num contêiner TAR comprimido com ZSTD (`.pgb`), movendo para destinos finais (HD local ou SMB) aplicando ativamente o histórico rotativo GFS.
 
 ### 3.4. Módulo de UI (`/ui`), SQLite e Tray Icon
 - **Banco de Dados (SQLite):** As métricas e histórico de execução são persistidos localmente. Nenhuma inserção ou seleção vaza conteúdo sensível; todo o fluxo de I/O de colunas críticas passa pela camada de criptografia do `security.py`. Os dados são recuperados em memória estritamente na hora de popular a interface.

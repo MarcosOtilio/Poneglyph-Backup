@@ -38,12 +38,13 @@ class SQLServerBackupEngine(BaseBackupEngine):
         
         try:
             # Autocommit obrigatório para emitir dumps físicos / DBCC diretos
-            # Timeout estendido (Padrão 3600s) previne timeout de query em DBCC CHECKDB pesado
-            self.connection = pyodbc.connect(connection_string, autocommit=True, timeout=self.timeout)
-            logging.info(f"Conexão ODBC estabelecida em: {server_str} com Timeout de {self.timeout}s.")
+            # O timeout de LOGIN deve ser curto (10s) para não congelar a fila se o server cair.
+            # O timeout das queries é gerido separadamente (ou infinito) para dumps de horas.
+            self.connection = pyodbc.connect(connection_string, autocommit=True, timeout=10)
+            logging.info(f"Conexão ODBC estabelecida em: {server_str}")
         except pyodbc.Error as e:
             logging.error(f"Bloqueio na autenticação T-SQL: {e}")
-            raise ConnectionError("Falha de autenticação ODBC com o SQL Server alvo.")
+            raise ConnectionError(f"Falha de autenticação ODBC ou servidor Offline. Detalhe: {e}")
 
     def check_integrity(self) -> bool:
         """Gatilho primário para proteger contra o Backup de Bancos Corrompidos."""
@@ -74,6 +75,24 @@ class SQLServerBackupEngine(BaseBackupEngine):
         except pyodbc.Error as e:
             logging.error(f"Exception crítica em ambiente relacional: {e}")
             raise Exception(f"Erro ODBC durante DBCC CHECKDB: {e}")
+        finally:
+            cursor.close()
+
+    def get_databases(self) -> list:
+        """Busca a lista de bancos de dados do servidor, ignorando os nativos do sistema (master, tempdb, etc)."""
+        if not self.connection:
+            raise ConnectionError("Falha: Sessão SQL não ativa.")
+            
+        logging.info("Auto-Discovery: Escaneando bases de dados de usuário disponíveis...")
+        cursor = self.connection.cursor()
+        try:
+            # database_id > 4 garante exclusão segura de master, tempdb, model, msdb
+            cursor.execute("SELECT name FROM sys.databases WHERE database_id > 4 ORDER BY name")
+            rows = cursor.fetchall()
+            return [row[0] for row in rows]
+        except pyodbc.Error as e:
+            logging.error(f"Falha de listagem de metadados sys.databases: {e}")
+            raise Exception(f"Permissão negada ou banco master inacessível. Erro: {e}")
         finally:
             cursor.close()
 

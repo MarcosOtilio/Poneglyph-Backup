@@ -24,15 +24,29 @@ class TrayManager:
             base_path = pathlib.Path(__file__).resolve().parent.parent.parent / "src" / "assets"
         return str(base_path / filename)
 
+    def _create_state_icon(self, base_img, color):
+        """Gera um badge colorido na logomarca customizada para refletir o estado na System Tray."""
+        try:
+            img = base_img.copy().convert("RGBA")
+            from PIL import ImageDraw
+            draw = ImageDraw.Draw(img)
+            w, h = img.size
+            r = int(w * 0.3)
+            # Desenha um círculo no canto inferior direito
+            draw.ellipse((w - r, h - r, w, h), fill=color, outline="white")
+            return img
+        except Exception:
+            return base_img
+
     def _load_dynamic_assets(self):
         try:
             # Tenta primeiramente carregar a logomarca nativa injetada na raiz
             logo_path = os.path.normpath(os.path.join(self._get_asset_path(""), "..", "..", "poneglyph-logo.ico"))
             if os.path.exists(logo_path):
                 logo_img = Image.open(logo_path)
-                self.img_standby = logo_img
-                self.img_progress = logo_img
-                self.img_alert = logo_img
+                self.img_standby = self._create_state_icon(logo_img, "#2ECC71")   # Verde
+                self.img_progress = self._create_state_icon(logo_img, "#3B82F6")  # Azul
+                self.img_alert = self._create_state_icon(logo_img, "#E74C3C")     # Vermelho
             else:
                 self.img_standby = Image.open(self._get_asset_path("standby.ico"))
                 self.img_progress = Image.open(self._get_asset_path("progress.ico"))

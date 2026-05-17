@@ -22,15 +22,18 @@ O histórico de logs exposto no *Painel do Capitão* é gerenciado por um banco 
 ### 4. Integridade em Primeiro Lugar (Anti-Dumps Corruptos)
 O motor de backup executa obrigatoriamente a varredura estrutural completa através da query `DBCC CHECKDB WITH NO_INFOMSGS, ALL_ERRORMSGS` antes de iniciar a extração. Se qualquer corrupção lógica ou física for detectada nas páginas do SQL Server, o processo é abortado imediatamente para preservar os históricos de backups anteriores intactos.
 
+### 5. Auto-Discovery & Restauração Descomplicada
+O Poneglyph abstrai o uso do SQL Server ao realizar varreduras automatizadas nos metadados (`sys.databases`), listando bancos sem a necessidade de preenchimento manual. O sistema também embarca uma rotina cirúrgica de Restauração Física com dupla validação anti-acidente para substituir bancos corrompidos diretamente pela interface, descompactando e injetando dumps (`.pgb` ou `.bak`) em tempo real.
+
 ---
 
 ## 🚀 Recursos Principais
 
 - **Abstração de Drivers (SOLID):** Core desacoplado por interfaces. Inicialmente integrado ao Microsoft SQL Server via `pyodbc`, preparado para acoplar drivers de PostgreSQL ou MySQL no futuro.
 - **Retenção Avançada (GFS):** Algoritmo nativo baseado no modelo *Grandfather-Father-Son* (Manutenção inteligente de backups Diários, Semanais e Mensais) para economia de espaço.
-- **Compressão de Alta Performance:** Utilização do algoritmo **Zstandard (ZSTD)** mascarado sob a extensão proprietária `.pgb` para despistar varreduras automatizadas de ransomwares.
-- **Furtividade no Boot (Stealth Startup):** Inicialização automática resiliente via `shell:startup` (compatível com Windows Lite modificado) rodando em segundo plano diretamente na bandeja (`pystray`) via argumento `--minimized`.
-- **Alertas C-Level:** Ícones dinâmicos na bandeja indicando o status atual do robô e diálogos modais agressivos (`MB_SYSTEMMODAL`) em nível de Kernel caso falhas críticas ocorram.
+- **Envelope Multi-Arquivos (TAR+ZSTD):** Utilização nativa de um contêiner TAR comprimido com o algoritmo **Zstandard (ZSTD)**, mascarado sob a extensão proprietária `.pgb`. Permite incluir pastas extras no backup e pode ser aberto facilmente via 7-Zip/WinRAR em caso de Disaster Recovery.
+- **Furtividade no Boot (Stealth Startup):** Injeção em Registro (`HKCU\Run`) com suporte à Inicialização Oculta no System Tray de forma 100% autônoma.
+- **System Tray Inteligente:** Badge colorido (verde/azul/vermelho) gerado dinamicamente via `PIL` sobre a sua logomarca corporativa, indicando o status atual do robô na bandeja do sistema de forma não intrusiva, mas alertando caso hajam erros pendentes.
 - **Portabilidade e Deploy Inteligente:** Ferramentas nativas para gerenciamento de perfis de conexão. Permite Exportar/Importar *presets* JSON via Painel Gráfico, além de suportar injeção autônoma via CLI (`poneglyph.exe --import "config.json"`) para automação com ferramentas de RMM (Remote Monitoring and Management).
 
 ---

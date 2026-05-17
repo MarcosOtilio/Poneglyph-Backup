@@ -14,6 +14,8 @@ class ConfigManager:
         # Padrão base da V2 com suporte a Múltiplas Conexões independentes
         self.default_config = {
             "theme": "Light",
+            "start_with_windows": True,
+            "start_minimized": False,
             "connections": [
                 {
                     "name": "Banco_Producao_Local",
@@ -89,8 +91,33 @@ class ConfigManager:
                 json.dump(config_data, f, indent=4)
             self.current_config = config_data
             logging.info("Configurações Json salvas no disco com sucesso.")
+            self._apply_windows_startup()
         except Exception as e:
             logging.error(f"Falha destrutiva ao gravar configurações: {e}")
+
+    def _apply_windows_startup(self):
+        try:
+            import winreg
+            key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
+            app_name = "PoneglyphBackup"
+            
+            # Quando estiver rodando como .exe
+            if getattr(sys, 'frozen', False):
+                exe_path = sys.executable
+            else:
+                # No ambiente de desenvolvimento, evitamos registrar o python script
+                return
+
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_ALL_ACCESS) as key:
+                if self.current_config.get("start_with_windows", False):
+                    winreg.SetValueEx(key, app_name, 0, winreg.REG_SZ, f'"{exe_path}"')
+                else:
+                    try:
+                        winreg.DeleteValue(key, app_name)
+                    except FileNotFoundError:
+                        pass
+        except Exception as e:
+            logging.error(f"Erro ao configurar Iniciar com o Windows: {e}")
 
     def get(self, key, default=None):
         return self.current_config.get(key, default)

@@ -5,6 +5,7 @@ from datetime import datetime
 from src.core.database import DatabaseManager
 from src.core.scheduler import RetentionEngine
 from src.drivers.sql_server import SQLServerBackupEngine
+from src.drivers.mongo import MongoBackupEngine
 from src.storage.local import LocalStorageEngine
 
 class Orchestrator:
@@ -47,10 +48,13 @@ class Orchestrator:
             try:
                 engine = RetentionEngine()
                 for conn_cfg in connections:
-                    db_name = conn_cfg.get('database', 'Desconhecido')
+                    raw_dbs = conn_cfg.get('database', 'Desconhecido')
+                    db_names = [d.strip() for d in raw_dbs.split(',') if d.strip()]
                     self._change_state("PROGRESS", f"[{conn_cfg.get('name')}] Varrendo Expurgos...")
-                    for dest in conn_cfg.get('destinations', []):
-                        engine.apply_retention(dest, db_name, conn_cfg)
+                    
+                    for db_name in db_names:
+                        for dest in conn_cfg.get('destinations', []):
+                            engine.apply_retention(dest, db_name, conn_cfg)
                 self._change_state("STANDBY", "Varredura de Expurgo concluída com sucesso.")
             except Exception as e:
                 self._change_state("ERROR", f"Falha catastrófica no motor de Retenção: {e}")
@@ -71,51 +75,65 @@ class Orchestrator:
                 errors_count = 0
                 for idx, conn_cfg in enumerate(connections):
                     conn_name = conn_cfg.get('name', f'Conn_{idx}')
-                    database_name = conn_cfg.get('database', 'Unknown')
+                    raw_dbs = conn_cfg.get('database', 'Unknown')
+                    database_names = [d.strip() for d in raw_dbs.split(',') if d.strip()]
                     
-                    # Cria .bak num diretório público do SO garantindo não-colisão e bypassando bloqueios de I/O do MSSQL
-                    public_temp = os.path.join(os.environ.get('PUBLIC', 'C:\\Users\\Public'), 'PoneglyphTemp')
-                    os.makedirs(public_temp, exist_ok=True)
-                    temp_bak_path = os.path.join(public_temp, f"poneglyph_{database_name}_{idx}_temp.bak")
-                    
-                    try:
-                        self._change_state("PROGRESS", f"[{conn_name}] Iniciando Extração T-SQL...")
+                    if not database_names:
+                        database_names = ['Unknown']
                         
-                        driver = SQLServerBackupEngine(
-                            host=conn_cfg['host'], port=conn_cfg['port'], instance=conn_cfg['instance'],
-                            username=conn_cfg['username'], encrypted_password=conn_cfg['password'],
-                            database=database_name, timeout=conn_cfg.get('timeout', 3600)
-                        )
-                        driver.connect()
+                    for db_idx, database_name in enumerate(database_names):
+                        # Cria .bak num diretório público do SO garantindo não-colisão e bypassando bloqueios de I/O do MSSQL
+                        public_temp = os.path.join(os.environ.get('PUBLIC', 'C:\\Users\\Public'), 'PoneglyphTemp')
+                        os.makedirs(public_temp, exist_ok=True)
+                        temp_bak_path = os.path.join(public_temp, f"poneglyph_{database_name}_{idx}_{db_idx}_temp.bak")
                         
-                        if conn_cfg.get('require_dbcc', True):
-                            self._change_state("PROGRESS", f"[{conn_name}] Validação DBCC de Integridade...")
-                            driver.check_integrity()
-
-                        driver.execute_backup(temp_bak_path)
-                        driver.disconnect()
-                        
-                        self._change_state("PROGRESS", f"[{conn_name}] Envelopando pgb e Trancando ACLs...")
-                        storage = LocalStorageEngine()
-                        final_paths = storage.save_backup(temp_bak_path, database_name, conn_cfg.get('destinations', []))
-                        
-                        if not final_paths:
-                            raise Exception("Destinos de armazenamento inacessíveis ou pastas inexistentes.")
+                        try:
+                            engine_type = conn_cfg.get('engine', 'SQL Server')
+                            self._change_state("PROGRESS", f"[{conn_name}] Iniciando Extração {engine_type} para '{database_name}'...")
                             
-                        file_size = os.path.getsize(final_paths[0])
-                        self.db_manager.log_event(conn_name + " / " + database_name, "SUCESSO", file_size, "PASS", "")
-                        
-                    except Exception as loop_err:
-                        errors_count += 1
-                        import traceback
-                        error_msg = f"{str(loop_err)}\n\nTraceback:\n{traceback.format_exc()}"
-                        self.db_manager.log_event(conn_name + " / " + database_name, "FALHA CRÍTICA", 0, "FAILED", error_msg)
-                        self._change_state("ERROR", f"Falha em {conn_name}: {str(loop_err)}")
-                        import time; time.sleep(2) # Permite usuário ler o status antes de pular
-                    finally:
-                        if os.path.exists(temp_bak_path):
-                            try: os.remove(temp_bak_path)
-                            except: pass
+                            if engine_type == "MongoDB":
+                                driver = MongoBackupEngine(
+                                    host=conn_cfg['host'], port=conn_cfg['port'],
+                                    username=conn_cfg['username'], encrypted_password=conn_cfg['password'],
+                                    database=database_name, timeout=conn_cfg.get('timeout', 3600)
+                                )
+                            else:
+                                driver = SQLServerBackupEngine(
+                                    host=conn_cfg['host'], port=conn_cfg['port'], instance=conn_cfg['instance'],
+                                    username=conn_cfg['username'], encrypted_password=conn_cfg['password'],
+                                    database=database_name, timeout=conn_cfg.get('timeout', 3600)
+                                )
+                                
+                            driver.connect()
+                            
+                            if conn_cfg.get('require_dbcc', True):
+                                self._change_state("PROGRESS", f"[{conn_name}] Validação de Integridade no banco '{database_name}'...")
+                                driver.check_integrity()
+
+                            driver.execute_backup(temp_bak_path)
+                            driver.disconnect()
+                            
+                            self._change_state("PROGRESS", f"[{conn_name}] Envelopando pgb e Trancando ACLs ({database_name})...")
+                            storage = LocalStorageEngine()
+                            final_paths = storage.save_backup(temp_bak_path, database_name, conn_cfg.get('destinations', []), conn_cfg.get('extras', []))
+                            
+                            if not final_paths:
+                                raise Exception("Destinos de armazenamento inacessíveis ou pastas inexistentes.")
+                                
+                            file_size = os.path.getsize(final_paths[0])
+                            self.db_manager.log_event(conn_name + " / " + database_name, "SUCESSO", file_size, "PASS", "")
+                            
+                        except Exception as loop_err:
+                            errors_count += 1
+                            import traceback
+                            error_msg = f"{str(loop_err)}\n\nTraceback:\n{traceback.format_exc()}"
+                            self.db_manager.log_event(conn_name + " / " + database_name, "FALHA CRÍTICA", 0, "FAILED", error_msg)
+                            self._change_state("ERROR", f"Falha em {conn_name} ({database_name}): {str(loop_err)}")
+                            import time; time.sleep(2) # Permite usuário ler o status antes de pular
+                        finally:
+                            if os.path.exists(temp_bak_path):
+                                try: os.remove(temp_bak_path)
+                                except: pass
 
                 if errors_count == 0:
                     self._change_state("STANDBY", "Ciclo de Backups finalizado com sucesso.")
@@ -153,12 +171,21 @@ class Orchestrator:
                 else:
                     target_file = pgb_path
                 
-                self._change_state("PROGRESS", f"[{conn_name}] Injetando Restore T-SQL (REPLACE) no banco...")
-                driver = SQLServerBackupEngine(
-                    host=conn_cfg['host'], port=conn_cfg['port'], instance=conn_cfg['instance'],
-                    username=conn_cfg['username'], encrypted_password=conn_cfg['password'],
-                    database=database_name, timeout=conn_cfg.get('timeout', 3600)
-                )
+                engine_type = conn_cfg.get('engine', 'SQL Server')
+                self._change_state("PROGRESS", f"[{conn_name}] Injetando Restore ({engine_type}) no banco...")
+                
+                if engine_type == "MongoDB":
+                    driver = MongoBackupEngine(
+                        host=conn_cfg['host'], port=conn_cfg['port'],
+                        username=conn_cfg['username'], encrypted_password=conn_cfg['password'],
+                        database=database_name, timeout=conn_cfg.get('timeout', 3600)
+                    )
+                else:
+                    driver = SQLServerBackupEngine(
+                        host=conn_cfg['host'], port=conn_cfg['port'], instance=conn_cfg['instance'],
+                        username=conn_cfg['username'], encrypted_password=conn_cfg['password'],
+                        database=database_name, timeout=conn_cfg.get('timeout', 3600)
+                    )
                 driver.connect()
                 driver.execute_restore(target_file)
                 driver.disconnect()

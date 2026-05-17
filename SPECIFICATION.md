@@ -8,7 +8,10 @@ O **Poneglyph Backup** é uma solução de backup open-source (Licença MIT) des
 - **US02:** Como usuário do sistema, quero que a aplicação execute assincronamente em segundo plano no *System Tray*, alternando seu ícone (em formato nativo `.ico` armazenado dinamicamente em `/src/assets/`) para refletir estados (Standby, Progresso, Erro Crítico), para acompanhamento não obstrutivo.
 - **US03:** Como gestor de TI, quero aplicar políticas de retenção GFS em destino de armazenamento (local ou rede mapeada), para otimização de disco sem perder o histórico essencial (Diário, Semanal e Mensal).
 - **US04:** Como especialista em segurança, exijo que as credenciais sensíveis (senhas do banco) persistidas no arquivo de configuração local estejam fortemente criptografadas em repouso.
-- **US05:** Como sysadmin, preciso que o aplicativo injete seu atalho nativo no diretório `shell:startup` exigindo elevação administrativa (UAC), de modo que funcione e possa criar regras de permissões restritas em pastas (ACLs para evitar Ransomware) mesmo em versões customizadas como o Windows Lite.
+- **US05:** Como sysadmin, preciso que o aplicativo injete seu registro em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` permitindo Inicialização Oculta (Minimizado) no System Tray de forma integrada ao Windows, além de proteger pastas com ACLs anti-ransomware.
+- **US06:** Como operador de banco de dados, quero um botão de Restauração Física em T-SQL capaz de descompactar pacotes `.pgb` e sobrescrever bancos corrompidos diretamente pela interface, com dupla validação de nome de perfil para evitar destruição acidental de dados.
+- **US07:** Como arquiteto, desejo poder configurar a injeção de Arquivos e Pastas Adicionais (`extras`) dentro do contêiner de backup `.pgb` (formato TAR+ZSTD) que pode ser aberto nativamente com 7-Zip ou WinRAR.
+- **US08 (Roadmap):** Como Devops, desejo uma arquitetura multi-engine que suporte nativamente conexões com MongoDB além do SQL Server.
 
 ## 3. Critérios de Aceite da Interface Gráfica (UI)
 A interface deve ser construída em `CustomTkinter`, responsiva, com visual limpo e suporte aos temas (Light/Dark/System). Deve possuir 3 abas essenciais:
@@ -16,14 +19,14 @@ A interface deve ser construída em `CustomTkinter`, responsiva, com visual limp
 ### 3.1. Aba: "Dashboard"
 - **Critério 1:** Deve apresentar o status global em tempo real (Sincronizado com o *Tray Icon*).
 - **Critério 2:** Dashboard visual sumarizando o histórico de sucesso/falha dos últimos ciclos de backup.
-- **Critério 3:** Deve conter os controles interativos primários: "Executar Manualmente", "Parar" e "Exibir Logs".
+- **Critério 3:** Deve conter os controles interativos primários: "Executar Manualmente", "Restaurar" e "Exibir Logs".
 - **Critério 4:** Indicador evidente informando data/hora do "Próximo Backup Agendado".
 
 ### 3.2. Aba: "Conexões/Drivers"
-- **Critério 1:** Formulário de credenciais JDBC/ODBC com campos para Host, Porta, Instância, Usuário e Senha.
+- **Critério 1:** Formulário de credenciais JDBC/ODBC com campos organizados linearmente (Perfil, Host, Porta, Usuário, Senha, Instância e Banco).
 - **Critério 2:** O campo "Senha" não pode persistir em texto limpo; o botão "Salvar" deve encriptá-lo (Fernet) antes de gravar em disco.
-- **Critério 3:** Botão interativo "Testar Conexão", retornando validação síncrona visual em caso de sucesso/falha com o driver `pyodbc`.
-- **Critério 4:** Seletor de `StorageEngine` onde o usuário aponta o diretório destino (HD local ou pasta de rede) para o armazenamento dos `.bak`/`.zip`.
+- **Critério 3:** Auto-Discovery via botão de busca inteligente: Conecta no banco master e lista via *ComboBox* todos os bancos válidos em `sys.databases` mitigando erros de digitação.
+- **Critério 4:** Seletor de `StorageEngine` onde o usuário aponta o diretório destino (HD local ou pasta de rede) para o armazenamento dos pacotes.
 
 ### 3.3. Aba: "Frequência e GFS"
 - **Critério 1:** Configuração intuitiva da rotina de agendamento: seleção entre diário (horário exato), semanal (dias da semana) ou mensal (dia específico).

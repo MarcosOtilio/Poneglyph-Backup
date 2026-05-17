@@ -19,7 +19,7 @@ class DynamicListFrame(ctk.CTkFrame):
         ctk.CTkLabel(header, text=title, font=title_font, text_color=("#111827", "#F9FAFB")).pack(side="left")
         ctk.CTkButton(header, text=add_text, width=80, fg_color="transparent", text_color=("#3B82F6", "#60A5FA"), border_width=1, border_color=("#3B82F6", "#60A5FA"), hover_color=("#EFF6FF", "#1E3A8A"), command=self.add_item).pack(side="right")
         
-        self.list_frame = ctk.CTkScrollableFrame(self, height=140, fg_color="transparent")
+        self.list_frame = ctk.CTkScrollableFrame(self, height=100, fg_color="transparent")
         self.list_frame.pack(fill="both", expand=True, padx=10, pady=10)
         self.row_widgets = []
         self.set_items(items)
@@ -59,10 +59,45 @@ class DynamicListFrame(ctk.CTkFrame):
             widget.insert(0, formatted)
 
     def add_item(self):
-        if self.is_path:
+        if self.is_path == 'dir':
+            path = filedialog.askdirectory(title="Selecione a pasta")
+            if path: self._create_row(path.replace("/", "\\"))
+        elif self.is_path == 'any':
+            d = ctk.CTkToplevel(self)
+            d.title("Adicionar...")
+            d.geometry("300x150")
+            d.attributes("-topmost", True)
+            
+            def center_window(window, width, height):
+                # Centraliza em relação a tela baseada no widget parent
+                window.update_idletasks()
+                x = window.winfo_screenwidth() // 2 - width // 2
+                y = window.winfo_screenheight() // 2 - height // 2
+                window.geometry(f"{width}x{height}+{x}+{y}")
+            
+            center_window(d, 300, 150)
+            
+            ctk.CTkLabel(d, text="O que deseja incluir no backup?").pack(pady=(20, 15))
+            f = ctk.CTkFrame(d, fg_color="transparent")
+            f.pack()
+            
+            def choose_file():
+                d.destroy()
+                path = filedialog.askopenfilename(title="Selecione um Arquivo")
+                if path: self._create_row(path.replace("/", "\\"))
+                
+            def choose_dir():
+                d.destroy()
+                path = filedialog.askdirectory(title="Selecione uma Pasta")
+                if path: self._create_row(path.replace("/", "\\"))
+                
+            ctk.CTkButton(f, text="📄 Arquivo", width=100, fg_color="#374151", hover_color="#4B5563", command=choose_file).pack(side="left", padx=10)
+            ctk.CTkButton(f, text="📁 Pasta", width=100, fg_color="#374151", hover_color="#4B5563", command=choose_dir).pack(side="left", padx=10)
+        elif self.is_path == True:
             path = filedialog.askdirectory(title="Selecione a pasta de Backup")
             if path: self._create_row(path.replace("/", "\\"))
-        else: self._create_row("00:00")
+        else:
+            self._create_row("00:00")
 
     def _delete_row(self, row, entry):
         row.destroy()
@@ -75,7 +110,13 @@ class App(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("Poneglyph Backup - Enterprise")
-        self.geometry("1050x700")
+        
+        width = 1050
+        height = 650
+        self.update_idletasks()
+        x = (self.winfo_screenwidth() // 2) - (width // 2)
+        y = (self.winfo_screenheight() // 2) - (height // 2)
+        self.geometry(f"{width}x{height}+{x}+{y}")
         
         self.config_mgr = ConfigManager()
         ctk.set_appearance_mode(self.config_mgr.get("theme", "Light"))
@@ -96,6 +137,9 @@ class App(ctk.CTk):
             except: pass
         self.switch_view("backup")
         self.update_logs_grid()
+        
+        if self.config_mgr.get("start_minimized", False):
+            self.after(100, self.withdraw)
 
     def _get_assets_path(self):
         if getattr(sys, 'frozen', False):
@@ -124,25 +168,35 @@ class App(ctk.CTk):
         return conns[self.active_conn_idx]
 
     def _build_ui(self):
-        # 1. Sidebar (Menu Lateral Acronis Style)
+        # 1. Sidebar (Menu Lateral Style)
         self.sidebar = ctk.CTkFrame(self, fg_color=("#042042", "#042042"), corner_radius=0, width=220)
         self.sidebar.pack(side="left", fill="y")
         self.sidebar.pack_propagate(False)
         
         logo_bg = ctk.CTkFrame(self.sidebar, fg_color="transparent", corner_radius=0)
         logo_bg.pack(pady=(30, 40), padx=20, fill="x")
-        self.logo_label = ctk.CTkLabel(logo_bg, text="", image=self._load_icon("logomarca.png", (140, 40)))
+        self.logo_label = ctk.CTkLabel(logo_bg, text="", image=self._load_icon("logomarca.png", (200, 150)))
         self.logo_label.pack(pady=15)
         
         self.btn_backup = self._create_nav_button("  BACKUP", "backup", "backup.png")
         self.btn_settings = self._create_nav_button("  CONEXÃO", "settings", "connection.png")
         self.btn_automation = self._create_nav_button("  AUTOMAÇÃO", "automation", "automation.png")
-        self.btn_activity = self._create_nav_button("  ACTIVITY", "activity", "activity.png")
+        self.btn_activity = self._create_nav_button("  ATIVIDADES", "activity", "activity.png")
+        self.btn_config = self._create_nav_button("  CONFIGURAÇÕES", "config", "config.png")
         
         # Theme Toggle no rodapé do Sidebar
         self.theme_menu = ctk.CTkOptionMenu(self.sidebar, values=["Light", "Dark"], command=self.change_theme, fg_color="#09346E", button_color="#09346E", text_color="white", width=180)
-        self.theme_menu.pack(side="bottom", pady=30)
+        self.theme_menu.pack(side="bottom", pady=(0, 20))
         self.theme_menu.set(self.config_mgr.get("theme", "Light"))
+        
+        # GitHub and Version in sidebar
+        version_frame = ctk.CTkFrame(self.sidebar, fg_color="transparent")
+        version_frame.pack(side="bottom", pady=(0, 20))
+        
+        btn_github = ctk.CTkButton(version_frame, text=" GitHub", image=self._load_icon("github.png", (16,16)), fg_color="transparent", text_color="#9CA3AF", hover_color="#09346E", font=ctk.CTkFont(size=12), width=100, command=lambda: os.system("start https://github.com/PoneglyphBackup"))
+        btn_github.pack(pady=5)
+        
+        ctk.CTkLabel(version_frame, text="Versão 1.2.0 (Enterprise)", font=ctk.CTkFont(size=10), text_color="#6B7280").pack()
         
         # 2. Main Content Area
         self.main_container = ctk.CTkFrame(self, fg_color=("#F2F4F7", "#1E1E1E"), corner_radius=0)
@@ -179,16 +233,19 @@ class App(ctk.CTk):
         self.view_settings = ctk.CTkFrame(self.views_container, fg_color="transparent")
         self.view_automation = ctk.CTkFrame(self.views_container, fg_color="transparent")
         self.view_activity = ctk.CTkFrame(self.views_container, fg_color="transparent")
+        self.view_config = ctk.CTkFrame(self.views_container, fg_color="transparent")
         
         self.views["backup"] = self.view_backup
         self.views["settings"] = self.view_settings
         self.views["automation"] = self.view_automation
         self.views["activity"] = self.view_activity
+        self.views["config"] = self.view_config
         
         self._build_view_backup()
         self._build_view_settings()
         self._build_view_automation()
         self._build_view_activity()
+        self._build_view_config()
         
         self._refresh_conn_dropdown()
 
@@ -200,7 +257,7 @@ class App(ctk.CTk):
     def switch_view(self, view_id):
         for vid, frame in self.views.items(): frame.pack_forget()
         self.views[view_id].pack(fill="both", expand=True)
-        buttons = {"backup": self.btn_backup, "settings": self.btn_settings, "automation": self.btn_automation, "activity": self.btn_activity}
+        buttons = {"backup": self.btn_backup, "settings": self.btn_settings, "automation": self.btn_automation, "activity": self.btn_activity, "config": self.btn_config}
         for vid, btn in buttons.items():
             if vid == view_id: btn.configure(fg_color="#09346E", text_color="#FFFFFF")
             else: btn.configure(fg_color="transparent", text_color="#899AA8")
@@ -229,7 +286,7 @@ class App(ctk.CTk):
         card_dest.pack_propagate(False)
         card_dest.grid(row=0, column=2, padx=20)
         ctk.CTkLabel(card_dest, text="", image=self._load_icon("dest.png", (70, 70))).pack(pady=(50, 10))
-        self.lbl_dest_title = ctk.CTkLabel(card_dest, text="Acronis Cloud", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB"))
+        self.lbl_dest_title = ctk.CTkLabel(card_dest, text="Backups salvo em", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB"))
         self.lbl_dest_title.pack()
         self.lbl_dest_sub = ctk.CTkLabel(card_dest, text="Destinos mapeados", text_color=("#6B7280", "#9CA3AF"))
         self.lbl_dest_sub.pack()
@@ -271,48 +328,78 @@ class App(ctk.CTk):
         col2 = ctk.CTkFrame(main_grid, fg_color="transparent")
         col2.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
         
-        ctk.CTkLabel(col1, text="Credenciais de Acesso (SQL Server)", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(0, 10))
+        self.lbl_credentials_title = ctk.CTkLabel(col1, text="Credenciais de Acesso", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB"))
+        self.lbl_credentials_title.pack(anchor="w", pady=(0, 10))
         
         grid = ctk.CTkFrame(col1, fg_color="transparent")
         grid.pack(fill="x")
         
-        def make_label(r, c, txt): ctk.CTkLabel(grid, text=txt, text_color=("#4B5563", "#9CA3AF")).grid(row=r, column=c, sticky="e", padx=10, pady=8)
+        def make_label(r, c, txt): 
+            lbl = ctk.CTkLabel(grid, text=txt, text_color=("#4B5563", "#9CA3AF"))
+            lbl.grid(row=r, column=c, sticky="e", padx=10, pady=8)
+            return lbl
+            
+        make_label(0, 0, "Motor:")
+        self.entry_engine = ctk.CTkOptionMenu(grid, width=250, fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"), button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280"), values=["SQL Server", "MongoDB"], command=self._on_engine_change)
+        self.entry_engine.grid(row=0, column=1, sticky="w", pady=8, padx=(0, 10))
         
-        make_label(0, 0, "Perfil:")
+        make_label(1, 0, "Perfil:")
         self.entry_name = ctk.CTkEntry(grid, width=250, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_name.grid(row=0, column=1, sticky="w", pady=8, padx=(0, 10))
+        self.entry_name.grid(row=1, column=1, sticky="w", pady=8, padx=(0, 10))
         
-        make_label(1, 0, "Host/IP:")
+        make_label(2, 0, "Host/IP:")
         self.entry_host = ctk.CTkEntry(grid, width=250, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_host.grid(row=1, column=1, sticky="w", pady=8, padx=(0, 10))
+        self.entry_host.grid(row=2, column=1, sticky="w", pady=8, padx=(0, 10))
         
-        make_label(2, 0, "Porta:")
+        make_label(3, 0, "Porta:")
         self.entry_port = ctk.CTkEntry(grid, width=100, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_port.grid(row=2, column=1, sticky="w", pady=8)
+        self.entry_port.grid(row=3, column=1, sticky="w", pady=8)
         
-        make_label(3, 0, "Banco:")
-        self.entry_db = ctk.CTkEntry(grid, width=250, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_db.grid(row=3, column=1, sticky="w", pady=8, padx=(0, 10))
-        
-        make_label(4, 0, "Instância:")
-        self.entry_instance = ctk.CTkEntry(grid, width=250, placeholder_text="Opcional", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_instance.grid(row=4, column=1, sticky="w", pady=8)
-        
-        make_label(5, 0, "Usuário:")
+        make_label(4, 0, "Usuário:")
         self.entry_user = ctk.CTkEntry(grid, width=250, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_user.grid(row=5, column=1, sticky="w", pady=8, padx=(0, 10))
+        self.entry_user.grid(row=4, column=1, sticky="w", pady=8, padx=(0, 10))
         
-        make_label(6, 0, "Senha:")
+        make_label(5, 0, "Senha:")
         frame_pwd = ctk.CTkFrame(grid, fg_color="transparent")
-        frame_pwd.grid(row=6, column=1, sticky="w", pady=8)
-        self.entry_pass = ctk.CTkEntry(frame_pwd, width=210, show="*", placeholder_text="Omitida", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        frame_pwd.grid(row=5, column=1, sticky="w", pady=8)
+        self.entry_pass = ctk.CTkEntry(frame_pwd, width=210, show="*", placeholder_text="*******", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
         self.entry_pass.pack(side="left")
         self.btn_eye = ctk.CTkButton(frame_pwd, text="", image=self._load_icon("eye.png", (16,16)), width=35, fg_color=("#E5E7EB", "#4B5563"), text_color=("#111827", "#F9FAFB"), hover_color=("#D1D5DB", "#6B7280"), command=self._toggle_pwd)
         self.btn_eye.pack(side="left", padx=(5, 0))
         
-        self.dest_list = DynamicListFrame(col2, "Destinos do Backup", [], add_text="+ Local", is_path=True, title_font=ctk.CTkFont(size=14, weight="bold"))
+        self.lbl_instance = make_label(6, 0, "Instância:")
+        self.entry_instance = ctk.CTkEntry(grid, width=250, placeholder_text="Opcional", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_instance.grid(row=6, column=1, sticky="w", pady=8)
+        
+        make_label(7, 0, "Bancos:")
+        db_frame = ctk.CTkFrame(grid, fg_color="transparent")
+        db_frame.grid(row=7, column=1, sticky="w", pady=8, padx=(0, 10))
+        self.entry_db = ctk.CTkEntry(db_frame, width=210, placeholder_text="banco1, banco2...", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_db.pack(side="left")
+        self.btn_fetch_dbs = ctk.CTkButton(db_frame, text="", image=self._load_icon("automation.png", (16,16)), width=35, fg_color=("#E5E7EB", "#4B5563"), text_color=("#111827", "#F9FAFB"), hover_color=("#D1D5DB", "#6B7280"), command=self.action_fetch_databases)
+        self.btn_fetch_dbs.pack(side="left", padx=(5, 0))
+        
+        self.dest_list = DynamicListFrame(col2, "Destinos do Backup", [], add_text="+ Local", is_path='dir', title_font=ctk.CTkFont(size=14, weight="bold"))
         self.dest_list.pack(fill="both", expand=True)
         
+        self.extras_list = DynamicListFrame(col2, "Arquivos Extras (.pgb)", [], add_text="+ Adicionar", is_path='any', title_font=ctk.CTkFont(size=14, weight="bold"))
+        self.extras_list.pack(fill="both", expand=True, pady=(15, 0))
+        
+    def _on_engine_change(self, choice):
+        current_port = self.entry_port.get().strip()
+        if choice == "MongoDB":
+            if not current_port or current_port == "1433":
+                self.entry_port.delete(0, 'end')
+                self.entry_port.insert(0, "27017")
+            self.entry_instance.grid_remove()
+            self.lbl_instance.grid_remove()
+        else:
+            if not current_port or current_port == "27017":
+                self.entry_port.delete(0, 'end')
+                self.entry_port.insert(0, "1433")
+            self.lbl_instance.grid()
+            self.entry_instance.grid()
+
     def _toggle_pwd(self):
         if self.entry_pass.cget("show") == "*":
             self.entry_pass.configure(show=""); self.btn_eye.configure(image=self._load_icon("eye_off.png", (16,16))) 
@@ -347,7 +434,7 @@ class App(ctk.CTk):
         self.container_retention = ctk.CTkFrame(col1, fg_color="transparent")
         self.container_retention.pack(fill="x", padx=0, pady=0)
         
-        self.retention_mode = ctk.CTkOptionMenu(self.container_retention, values=["QUANTITY", "AGE", "GFS"], command=self._on_retention_mode_change, width=200, fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"), button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280"))
+        self.retention_mode = ctk.CTkOptionMenu(self.container_retention, values=["Quantidade", "Dias", "GFS"], command=self._on_retention_mode_change, width=200, fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"), button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280"))
         self.retention_mode.pack(anchor="w", pady=10)
         
         self.frame_qty = ctk.CTkFrame(self.container_retention, fg_color="transparent")
@@ -400,8 +487,8 @@ class App(ctk.CTk):
         self.frame_qty.pack_forget()
         self.frame_age.pack_forget()
         self.frame_gfs.pack_forget()
-        if mode == "QUANTITY": self.frame_qty.pack(pady=10, anchor="w")
-        elif mode == "AGE": self.frame_age.pack(pady=10, anchor="w")
+        if mode == "Quantidade": self.frame_qty.pack(pady=10, anchor="w")
+        elif mode == "Dias": self.frame_age.pack(pady=10, anchor="w")
         elif mode == "GFS": self.frame_gfs.pack(pady=10, anchor="w")
 
     def show_gfs_info(self):
@@ -462,6 +549,41 @@ class App(ctk.CTk):
         self.tree.bind("<Double-1>", self._on_activity_double_click)
         self.current_logs_map = {}
 
+    def _build_view_config(self):
+        card = ctk.CTkFrame(self.view_config, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
+        card.pack(side="top", fill="both", expand=True, pady=(0, 10))
+        
+        main_grid = ctk.CTkFrame(card, fg_color="transparent")
+        main_grid.pack(fill="both", expand=True, padx=40, pady=40)
+        
+        ctk.CTkLabel(main_grid, text="Configurações Globais", font=ctk.CTkFont(size=20, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(0, 20))
+        
+        # Startup Settings
+        frame_startup = ctk.CTkFrame(main_grid, fg_color="transparent")
+        frame_startup.pack(fill="x", pady=10)
+        
+        self.switch_startup_windows = ctk.CTkSwitch(frame_startup, text="Iniciar automaticamente com o Windows (Inicialização Oculta)", progress_color="#3B82F6", font=ctk.CTkFont(size=14))
+        self.switch_startup_windows.pack(anchor="w", pady=5)
+        if self.config_mgr.get("start_with_windows", True): self.switch_startup_windows.select()
+        
+        self.switch_startup_minimized = ctk.CTkSwitch(frame_startup, text="Iniciar Minimizado na Bandeja (System Tray)", progress_color="#3B82F6", font=ctk.CTkFont(size=14))
+        self.switch_startup_minimized.pack(anchor="w", pady=5)
+        if self.config_mgr.get("start_minimized", False): self.switch_startup_minimized.select()
+        
+        # Save Button
+        action_bar = ctk.CTkFrame(self.view_config, fg_color="transparent")
+        action_bar.pack(side="bottom", fill="x", pady=20)
+        
+        self.btn_save_global = ctk.CTkButton(action_bar, text="Salvar Alterações", fg_color=("#3B82F6", "#3B82F6"), hover_color=("#2563EB", "#2563EB"), text_color="white", command=self.save_global_configs, height=40)
+        self.btn_save_global.pack(side="right")
+
+    def save_global_configs(self):
+        cfg = self.config_mgr.current_config
+        cfg["start_with_windows"] = bool(self.switch_startup_windows.get())
+        cfg["start_minimized"] = bool(self.switch_startup_minimized.get())
+        self.config_mgr.save_config(cfg)
+        messagebox.showinfo("Sucesso", "Configurações Globais salvas com sucesso!")
+
     def _on_log_filter_change(self, choice):
         if choice == "Últimos 7 dias": self.log_filter_days = 7
         elif choice == "Últimos 15 dias": self.log_filter_days = 15
@@ -513,9 +635,9 @@ class App(ctk.CTk):
     def _action_new_conn(self):
         new_conn = {
             "name": f"Nova Conexão {len(self._get_connections_list()) + 1}",
-            "host": "localhost", "port": 1433, "instance": "", "username": "sa", "password": "",
+            "engine": "SQL Server", "host": "localhost", "port": 1433, "instance": "", "username": "sa", "password": "",
             "database": "DB", "destinations": [], "schedules": [],
-            "retention_type": "QUANTITY", "retention_quantity": 10, "retention_age_days": 15,
+            "retention_type": "Quantidade", "retention_quantity": 10, "retention_age_days": 15,
             "gfs_daily": 7, "gfs_weekly": 4, "gfs_monthly": 12, "timeout": 3600, "require_dbcc": True
         }
         cfg = self.config_mgr.current_config
@@ -583,6 +705,8 @@ class App(ctk.CTk):
         if not conn: return
         
         self.entry_name.delete(0, 'end'); self.entry_name.insert(0, conn.get("name", ""))
+        self.entry_engine.set(conn.get("engine", "SQL Server"))
+        self._on_engine_change(self.entry_engine.get())
         self.entry_host.delete(0, 'end'); self.entry_host.insert(0, conn.get("host", ""))
         self.entry_port.delete(0, 'end'); self.entry_port.insert(0, str(conn.get("port", "1433")))
         self.entry_instance.delete(0, 'end'); self.entry_instance.insert(0, conn.get("instance", ""))
@@ -590,9 +714,15 @@ class App(ctk.CTk):
         self.entry_user.delete(0, 'end'); self.entry_user.insert(0, conn.get("username", ""))
         self.entry_pass.delete(0, 'end')
         self.dest_list.set_items(conn.get("destinations", []))
+        self.extras_list.set_items(conn.get("extras", []))
         
         self.sched_list.set_items(conn.get("schedules", []))
-        self.retention_mode.set(conn.get("retention_type", "QUANTITY"))
+        
+        rt = conn.get("retention_type", "Quantidade")
+        if rt == "QUANTITY": rt = "Quantidade"
+        elif rt == "AGE": rt = "Dias"
+        self.retention_mode.set(rt)
+        
         self.entry_qty.delete(0, 'end'); self.entry_qty.insert(0, str(conn.get("retention_quantity", 10)))
         self.entry_age.delete(0, 'end'); self.entry_age.insert(0, str(conn.get("retention_age_days", 15)))
         self.entry_daily.delete(0, 'end'); self.entry_daily.insert(0, str(conn.get("gfs_daily", 7)))
@@ -608,23 +738,134 @@ class App(ctk.CTk):
         self.lbl_src_title.configure(text=conn.get("database", "Banco Desconhecido"))
         self.lbl_dest_sub.configure(text=f"{len(conn.get('destinations', []))} Destinos")
 
-    def _test_connection_logic(self):
-        import pyodbc
+    def action_fetch_databases(self):
+        self.btn_fetch_dbs.configure(state="disabled")
+        self.update()
+        
         host = self.entry_host.get()
         port = self.entry_port.get() or "1433"
         instance = self.entry_instance.get()
-        db = self.entry_db.get()
+        user = self.entry_user.get()
+        pwd = self.entry_pass.get()
+        
+        if not pwd:
+            conn_cfg = self.config_mgr.current_config["connections"][self.active_conn_idx]
+            if conn_cfg.get("password"): pwd = self.config_mgr.security.decrypt_data(conn_cfg.get("password"))
+            
+        if not host or not user:
+            self.btn_fetch_dbs.configure(state="normal")
+            messagebox.showwarning("Campos Incompletos", "Para buscar os bancos de dados, você precisa preencher o Host/IP e o Usuário.")
+            return
+        
+        engine = self.entry_engine.get()
+        
+        try:
+            import threading
+            def fetch_task():
+                try:
+                    if engine == "MongoDB":
+                        from src.drivers.mongo import MongoBackupEngine
+                        driver = MongoBackupEngine(
+                            host=host, port=port,
+                            username=user, encrypted_password=self.config_mgr.security.encrypt_data(pwd) if pwd else "",
+                            database="admin", timeout=10
+                        )
+                    else:
+                        from src.drivers.sql_server import SQLServerBackupEngine
+                        driver = SQLServerBackupEngine(
+                            host=host, port=port, instance=instance,
+                            username=user, encrypted_password=self.config_mgr.security.encrypt_data(pwd) if pwd else "",
+                            database="master", timeout=10
+                        )
+                    driver.password = pwd
+                    driver.connect()
+                    dbs = driver.get_databases()
+                    driver.disconnect()
+                    
+                    def safe_update():
+                        self.btn_fetch_dbs.configure(state="normal")
+                        if not dbs:
+                            messagebox.showinfo("Auto-Discovery", "Nenhum banco de dados listado.")
+                            return
+                        
+                        popup = ctk.CTkToplevel(self)
+                        popup.title("Selecione os Bancos de Dados")
+                        popup.geometry("350x450")
+                        popup.transient(self)
+                        popup.grab_set()
+                        
+                        # Centralizar popup
+                        popup.update_idletasks()
+                        x = (popup.winfo_screenwidth() // 2) - (350 // 2)
+                        y = (popup.winfo_screenheight() // 2) - (450 // 2)
+                        popup.geometry(f"+{x}+{y}")
+                        
+                        ctk.CTkLabel(popup, text="Selecione os bancos para backup:", font=ctk.CTkFont(size=14, weight="bold")).pack(pady=(15, 10))
+                        
+                        scroll = ctk.CTkScrollableFrame(popup, fg_color="transparent")
+                        scroll.pack(fill="both", expand=True, padx=15, pady=5)
+                        
+                        cb_vars = {}
+                        current_dbs = [d.strip() for d in self.entry_db.get().split(",") if d.strip()]
+                        for db in dbs:
+                            var = ctk.BooleanVar(value=(db in current_dbs))
+                            cb = ctk.CTkCheckBox(scroll, text=db, variable=var, text_color=("#111827", "#F9FAFB"))
+                            cb.pack(anchor="w", pady=5)
+                            cb_vars[db] = var
+                            
+                        def on_confirm():
+                            selected = [db for db, var in cb_vars.items() if var.get()]
+                            self.entry_db.delete(0, 'end')
+                            self.entry_db.insert(0, ", ".join(selected))
+                            popup.destroy()
+                            
+                        ctk.CTkButton(popup, text="Confirmar Seleção", command=on_confirm, height=40).pack(pady=15, padx=20, fill="x")
+
+                    self.after(0, safe_update)
+                except Exception as e:
+                    def safe_err():
+                        self.btn_fetch_dbs.configure(state="normal")
+                        messagebox.showerror("Auto-Discovery Falhou", f"Não foi possível escanear o servidor.\n\nVerifique as credenciais de IP, Usuário e Senha.\nDetalhe técnico: {e}")
+                    self.after(0, safe_err)
+
+            threading.Thread(target=fetch_task, daemon=True).start()
+        except Exception as err:
+            self.btn_fetch_dbs.configure(state="normal")
+            messagebox.showerror("Erro Crítico", str(err))
+
+    def _test_connection_logic(self):
+        engine = self.entry_engine.get()
+        host = self.entry_host.get()
+        port = self.entry_port.get() or "1433"
+        instance = self.entry_instance.get()
+        # Para teste de conexão, usamos o primeiro banco da lista, ou admin/master
+        raw_db = self.entry_db.get()
+        dbs = [d.strip() for d in raw_db.split(",") if d.strip()]
+        db = dbs[0] if dbs else ""
         user = self.entry_user.get()
         pwd = self.entry_pass.get()
         if not pwd:
             conn = self.config_mgr.current_config["connections"][self.active_conn_idx]
             if conn.get("password"): pwd = self.config_mgr.security.decrypt_data(conn.get("password"))
                 
-        server_str = f"{host},{port}"
-        if instance: server_str = f"{host}\\{instance},{port}"
         try:
-            conn = pyodbc.connect(f"DRIVER={{SQL Server}};SERVER={server_str};DATABASE={db};UID={user};PWD={pwd}", timeout=5)
-            conn.close()
+            if engine == "MongoDB":
+                from src.drivers.mongo import MongoBackupEngine
+                driver = MongoBackupEngine(
+                    host=host, port=port,
+                    username=user, encrypted_password=self.config_mgr.security.encrypt_data(pwd) if pwd else "",
+                    database=db or "admin", timeout=10
+                )
+            else:
+                from src.drivers.sql_server import SQLServerBackupEngine
+                driver = SQLServerBackupEngine(
+                    host=host, port=port, instance=instance,
+                    username=user, encrypted_password=self.config_mgr.security.encrypt_data(pwd) if pwd else "",
+                    database=db or "master", timeout=10
+                )
+            driver.password = pwd
+            driver.connect()
+            driver.disconnect()
             return True, "OK"
         except Exception as e: return False, str(e)
 
@@ -655,12 +896,14 @@ class App(ctk.CTk):
         cfg = self.config_mgr.current_config
         conn = cfg["connections"][self.active_conn_idx]
         conn["name"] = self.entry_name.get()
+        conn["engine"] = self.entry_engine.get()
         conn["host"] = self.entry_host.get()
         conn["port"] = int(self.entry_port.get() or 1433)
         conn["instance"] = self.entry_instance.get()
         conn["database"] = self.entry_db.get()
         conn["username"] = self.entry_user.get()
         conn["destinations"] = self.dest_list.get_items()
+        conn["extras"] = self.extras_list.get_items()
         
         pwd = self.entry_pass.get()
         if pwd: conn["password"] = self.config_mgr.security.encrypt_data(pwd)
@@ -707,6 +950,16 @@ class App(ctk.CTk):
     def action_manual_backup(self):
         conn = self._get_active_conn()
         if not conn: return
+        
+        self.btn_run_main.configure(text="Testando Acesso...", state="disabled")
+        self.update()
+        success, msg = self._test_connection_logic()
+        self.btn_run_main.configure(text="Executar Agora", state="normal")
+        
+        if not success:
+            messagebox.showerror("Falha de Comunicação", f"O banco de dados '{conn.get('database')}' não está acessível e o backup foi abortado.\n\nVerifique as credenciais ou se o servidor está online.")
+            return
+            
         self.orchestrator.execute_backup_batch([conn], is_manual=True)
 
     def action_restore_backup(self):
