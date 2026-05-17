@@ -1,11 +1,17 @@
 import os
 import shutil
 import logging
+import json
+import io
+import tarfile
 from datetime import datetime
 from typing import List
 import zstandard as zstd
 from src.storage.base import BaseStorageEngine
 from src.core.security import SecurityManager
+
+PONEGLYPH_MANIFEST_NAME = "PONEGLYPH-MANIFEST.json"
+MONGODUMP_ARCHIVE_MAGIC = (b"\x6d\xe2\x99\x81", b"\x81\x99\xe2\x6d")
 
 class LocalStorageEngine(BaseStorageEngine):
     """
@@ -15,8 +21,17 @@ class LocalStorageEngine(BaseStorageEngine):
     def __init__(self):
         self.security = SecurityManager()
 
-    def save_backup(self, source_files: List[str], base_name: str, destinations: List[str], extras: List[str] = None) -> List[str]:
+    def save_backup(
+        self,
+        source_files: List[str],
+        base_name: str,
+        destinations: List[str],
+        extras: List[str] = None,
+        engine_type: str = "SQL Server",
+        database_names: List[str] = None
+    ) -> List[str]:
         if extras is None: extras = []
+        if database_names is None: database_names = []
         if not source_files:
             raise FileNotFoundError("Nenhum source de backup fornecido para compactação.")
             
@@ -36,10 +51,30 @@ class LocalStorageEngine(BaseStorageEngine):
         
         logging.info("Envelopando dumps primários e arquivos extras em estrutura TAR não-comprimida...")
         try:
-            import tarfile
             with tarfile.open(temp_tar_path, "w") as tar:
+                payloads = []
                 for sf in source_files:
-                    tar.add(sf, arcname=os.path.basename(sf))
+                    payload_name = os.path.basename(sf)
+                    tar.add(sf, arcname=payload_name)
+                    payloads.append({
+                        "filename": payload_name,
+                        "engine": engine_type,
+                        "database": database_names[len(payloads)] if len(payloads) < len(database_names) else ""
+                    })
+
+                manifest = {
+                    "format": "Poneglyph Backup Package",
+                    "manifest_version": 1,
+                    "created_at": datetime.now().isoformat(timespec="seconds"),
+                    "engine": engine_type,
+                    "databases": database_names,
+                    "payloads": payloads
+                }
+                manifest_bytes = json.dumps(manifest, ensure_ascii=False).encode("utf-8")
+                manifest_info = tarfile.TarInfo(PONEGLYPH_MANIFEST_NAME)
+                manifest_info.size = len(manifest_bytes)
+                tar.addfile(manifest_info, io.BytesIO(manifest_bytes))
+
                 for extra in extras:
                     if os.path.exists(extra):
                         # Se for arquivo ou pasta, o tar lida recursivamente
@@ -105,6 +140,44 @@ class LocalStorageEngine(BaseStorageEngine):
                     try: os.remove(sf)
                     except: pass
         return final_paths
+
+    def read_manifest(self, pgb_path: str) -> dict:
+        """Lê metadados seguros do pacote sem extrair payloads de banco."""
+        if not os.path.exists(pgb_path):
+            raise FileNotFoundError(f"Pacote PGB Inacessível: {pgb_path}")
+
+        temp_tar_path = os.path.join(os.path.dirname(pgb_path), "temp_manifest_read.tar")
+        try:
+            dctx = zstd.ZstdDecompressor()
+            with open(pgb_path, 'rb') as f_in:
+                with open(temp_tar_path, 'wb') as f_out:
+                    dctx.copy_stream(f_in, f_out)
+
+            with tarfile.open(temp_tar_path, "r") as tar:
+                try:
+                    member = tar.getmember(PONEGLYPH_MANIFEST_NAME)
+                except KeyError:
+                    return {}
+
+                manifest_file = tar.extractfile(member)
+                if not manifest_file:
+                    return {}
+                return json.loads(manifest_file.read().decode("utf-8"))
+        except tarfile.ReadError:
+            return {}
+        finally:
+            if os.path.exists(temp_tar_path):
+                try: os.remove(temp_tar_path)
+                except: pass
+
+    @staticmethod
+    def detect_payload_engine(payload_path: str) -> str:
+        """Detecta assinaturas conhecidas para impedir restore no motor errado."""
+        with open(payload_path, "rb") as f:
+            header = f.read(4)
+        if header in MONGODUMP_ARCHIVE_MAGIC:
+            return "MongoDB"
+        return "Unknown"
 
     def extract_backup(self, pgb_path: str, output_dir: str) -> List[str]:
         """Pipeline reverso: Decomprime um pacote fechado Poneglyph (.pgb) e extrai todos os bancos (.bak)."""

@@ -166,7 +166,7 @@ class SQLServerBackupEngine(BaseBackupEngine):
             return destination_path
         except pyodbc.Error as e:
             logging.error(f"Erro fatal na extração do `.bak`: {e}")
-            raise Exception("Falha T-SQL de dump bloqueada por I/O.")
+            raise Exception(f"Falha T-SQL de dump bloqueada por I/O: {e}")
         finally:
             cursor.close()
 

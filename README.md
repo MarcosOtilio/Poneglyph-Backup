@@ -23,7 +23,7 @@ O histórico de logs exposto no *Painel do Capitão* é gerenciado por um banco 
 O motor de backup executa obrigatoriamente a varredura estrutural completa através da query `DBCC CHECKDB WITH NO_INFOMSGS, ALL_ERRORMSGS` antes de iniciar a extração. Se qualquer corrupção lógica ou física for detectada nas páginas do SQL Server, o processo é abortado imediatamente para preservar os históricos de backups anteriores intactos.
 
 ### 5. Auto-Discovery & Restauração Descomplicada
-O Poneglyph abstrai o uso do SQL Server ao realizar varreduras automatizadas nos metadados (`sys.databases`), listando bancos sem a necessidade de preenchimento manual. O sistema também embarca uma rotina cirúrgica de Restauração Física com dupla validação anti-acidente para substituir bancos corrompidos diretamente pela interface, descompactando e injetando dumps (`.pgb` ou `.bak`) em tempo real.
+O Poneglyph abstrai o uso do SQL Server ao realizar varreduras automatizadas nos metadados (`sys.databases`), listando bancos sem a necessidade de preenchimento manual. O sistema também embarca uma rotina cirúrgica de Restauração Física com dupla validação anti-acidente para substituir bancos corrompidos diretamente pela interface, descompactando e injetando dumps (`.pgb` ou `.bak`) em tempo real. Antes de restaurar, o pacote é validado contra o motor da conexão selecionada, impedindo a aplicação acidental de um backup MongoDB em uma conexão SQL Server, ou vice-versa.
 
 ---
 
@@ -31,12 +31,13 @@ O Poneglyph abstrai o uso do SQL Server ao realizar varreduras automatizadas nos
 
 - **Abstração de Drivers (SOLID):** Core desacoplado por interfaces. Integrado nativamente ao **Microsoft SQL Server** via `pyodbc` e ao **MongoDB** (v3.0–v8.0) via `pymongo`, com timeouts granulares por operação e degradação graciosa na validação de integridade.
 - **Retenção Avançada (GFS):** Algoritmo nativo baseado no modelo *Grandfather-Father-Son* (Manutenção inteligente de backups Diários, Semanais e Mensais) para economia de espaço.
-- **Envelope Multi-Banco (TAR+ZSTD):** Consolidação de múltiplos dumps de bancos em um único contêiner TAR comprimido com **Zstandard (ZSTD)**, mascarado sob a extensão `.pgb`. Otimiza o dicionário de compressão global e reduz fragmentação em destinos de rede.
+- **Envelope Multi-Banco (TAR+ZSTD):** Consolidação de múltiplos dumps de bancos em um único contêiner TAR comprimido com **Zstandard (ZSTD)**, mascarado sob a extensão `.pgb`. O pacote inclui um manifesto interno (`PONEGLYPH-MANIFEST.json`) com motor, bancos e payloads, permitindo validações de restore antes de qualquer escrita no banco ativo.
 - **Furtividade no Boot (Stealth Startup):** Injeção em Registro (`HKCU\Run`) com suporte à Inicialização Oculta no System Tray de forma 100% autônoma.
 - **System Tray Inteligente:** Badge colorido (verde/azul/vermelho) gerado dinamicamente via `PIL` sobre a sua logomarca corporativa, indicando o status atual do robô na bandeja do sistema.
 - **Presets de Agendamento Rápido:** Botões de intervalo (1h, 2h, 3h, 4h, 6h, 8h, 12h) que preenchem automaticamente o cronograma de backup, eliminando cadastro manual.
 - **Cronômetro de Performance:** Cada ciclo de backup registra o tempo de execução nos logs de auditoria (ex: `Tempo: 2m 35s`), permitindo análise de performance.
-- **Safety Backup Preventivo:** Antes de qualquer operação de Restore, o sistema cria automaticamente uma cópia de segurança do banco ativo na pasta `\backup`.
+- **Safety Backup Preventivo:** Antes de qualquer operação de Restore, o sistema cria automaticamente uma cópia de segurança do banco ativo em `C:\Users\Public\PoneglyphTemp\SafetyBackups`, evitando bloqueios comuns de escrita em `Program Files` quando o dump é criado pelo serviço do SQL Server.
+- **Proteção Anti-Restore Cruzado:** Pacotes novos usam manifesto de motor; pacotes legados MongoDB sem manifesto ainda são identificados pela assinatura do formato `mongodump --archive`, bloqueando restore no driver errado antes do Safety Backup.
 - **Portabilidade e Deploy Inteligente:** Ferramentas nativas para Exportar/Importar *presets* JSON via GUI, além de suportar injeção autônoma via CLI (`poneglyph.exe --import "config.json"`) para automação com ferramentas de RMM.
 
 ---
@@ -53,8 +54,16 @@ Para cenários onde você precisa provisionar múltiplos clientes de forma rápi
 **Via Linha de Comando (Automação Silenciosa):**
 Ideal para scripts em PowerShell, executáveis personalizados ou RMM. Ao rodar a flag de importação, o Poneglyph irá absorver e fundir a conexão de forma limpa, sem a necessidade de intervenção humana (Exit code `0` para sucesso, `1` para falhas):
 ```cmd
-C:\Caminho\Para\poneglyph.exe --import "C:\Caminho\do\seu\perfil_cliente.json"
+C:\Program Files (x86)\Poneglyph Backup\PoneglyphBackup.exe --import "C:\Caminho\do\seu\perfil_cliente.json"
 ```
+
+---
+
+## 🗜️ Estratégia de Compressão
+
+O formato `.pgb` utiliza **TAR + Zstandard** com nível padrão **3**, priorizando equilíbrio entre taxa de compressão, velocidade e consumo de CPU durante janelas de backup em produção. Este nível é seguro para rotinas frequentes e reduz o risco de backups muito longos em servidores de clientes.
+
+É possível reduzir mais o tamanho dos pacotes aumentando o nível ZSTD, mas isso troca espaço por tempo de CPU. Em SQL Server, outra melhoria possível é habilitar compressão nativa no próprio `BACKUP DATABASE`, reduzindo o `.bak` antes do empacotamento final. O caminho recomendado é tratar isso como perfil configurável, com opções como `Rápido`, `Balanceado` e `Arquivo`, e validar o ganho em bases reais antes de mudar o padrão.
 
 ---
 

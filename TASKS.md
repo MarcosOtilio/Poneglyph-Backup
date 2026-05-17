@@ -41,7 +41,7 @@ Abaixo estão enumeradas as frentes de trabalho para a construção sistêmica s
 - [x] **7.2 CLI Import Automático:** Implementar suporte via linha de comando (`poneglyph.exe --import config_cliente.json`) para automatizar a injeção do perfil durante instalações silenciosas.
 - [x] **7.3 Engine Multi-Banco Batch (PGB Único):** Refatorar o orquestrador e a `LocalStorageEngine` para consolidar múltiplos dumps em um único arquivo `.pgb` (ZSTD), tirando proveito máximo do dicionário de compressão global do TAR.
 - [x] **7.4 CTkTextbox Vertical Grid:** Reconstruir UI de seleção de bases para suportar listagens e visualizações verticais estéticas de múltiplos bancos em lote via checkboxes modais.
-- [x] **7.5 Safety Backup Preventivo Automático:** Criar rotina atômica no `execute_restore_batch` que extrai uma cópia do banco ativo local em `\backup` antes de injetar as tabelas do restore.
+- [x] **7.5 Safety Backup Preventivo Automático:** Criar rotina atômica no `execute_restore_batch` que extrai uma cópia do banco ativo antes de injetar as tabelas do restore.
 - [x] **7.6 Motor MongoDB Estável:** Desenvolver e embarcar o driver para MongoDB atendendo redundância ampla de servidores corporativos de 3.0 até 8.0 estável.
 
 ## Fase 8: Polimento de UX e Telemetria
@@ -54,3 +54,16 @@ Abaixo estão enumeradas as frentes de trabalho para a construção sistêmica s
 - [x] **8.7 Validação Pre-flight de Socket TCP:** Introduzir checagem instantânea de socket de 2s para conexões MS SQL Server para evitar timeouts acumulativos e travamentos de UI.
 - [x] **8.8 Script de Instalação InnoSetup:** Desenvolver script de geração do instalador unificado (.iss) com suporte a portabilidade, startup furtivo e limpeza robusta na desinstalação.
 
+## Fase 9: Blindagem de Restore e Metadados de Pacote
+- [x] **9.1 Safety Backup em diretório público:** Alterar a rotina preventiva de Restore para gravar em `C:\Users\Public\PoneglyphTemp\SafetyBackups`, evitando falhas de permissão em `Program Files` quando o arquivo é criado pelo serviço do SQL Server.
+- [x] **9.2 Logs T-SQL com erro original:** Preservar a mensagem original do SQL Server em falhas de `BACKUP DATABASE`, incluindo códigos, caminho e erro de sistema operacional.
+- [x] **9.3 Manifesto interno do PGB:** Incluir `PONEGLYPH-MANIFEST.json` dentro de novos pacotes `.pgb`, registrando motor de origem, bancos e payloads.
+- [x] **9.4 Proteção Anti-Restore Cruzado:** Bloquear Restore quando o motor do pacote não coincide com o motor da conexão selecionada, antes do Safety Backup e antes de qualquer operação destrutiva.
+- [x] **9.5 Compatibilidade com pacotes legados MongoDB:** Detectar payloads `mongodump --archive` sem manifesto por assinatura binária e impedir uso acidental em conexão SQL Server.
+- [x] **9.6 Testes de manifesto e detecção de motor:** Adicionar cobertura automatizada para manifesto PGB e identificação de archive MongoDB.
+
+## Fase 10: Otimização de Compressão
+- [ ] **10.1 Perfis ZSTD configuráveis:** Expor perfis de compressão (`Rápido`, `Balanceado`, `Arquivo`) mantendo o nível balanceado como padrão seguro.
+- [ ] **10.2 Benchmark de pacotes reais:** Medir tamanho final, tempo de compressão e tempo de restore em dumps SQL Server e MongoDB representativos antes de elevar o nível padrão.
+- [ ] **10.3 Política por tipo de agenda:** Permitir compressão mais agressiva em rotinas mensais ou externas sem impactar backups horários.
+- [ ] **10.4 Compressão nativa SQL Server opcional:** Avaliar `BACKUP DATABASE ... WITH COMPRESSION` como opção configurável para reduzir o `.bak` antes do envelope `.pgb`.

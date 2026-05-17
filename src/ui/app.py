@@ -193,7 +193,7 @@ class App(ctk.CTk):
         version_frame = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         version_frame.pack(side="bottom", pady=(0, 20))
         
-        btn_github = ctk.CTkButton(version_frame, text=" GitHub", image=self._load_icon("github.png", (16,16)), fg_color="transparent", text_color="#9CA3AF", hover_color="#09346E", font=ctk.CTkFont(size=12), width=100, command=lambda: os.system("start https://github.com/PoneglyphBackup"))
+        btn_github = ctk.CTkButton(version_frame, text=" GitHub", image=self._load_icon("github.png", (16,16)), fg_color="transparent", text_color="#9CA3AF", hover_color="#09346E", font=ctk.CTkFont(size=12), width=100, command=lambda: os.system("start https://github.com/MarcosOtilio/Poneglyph-Backup"))
         btn_github.pack(pady=5)
         
         ctk.CTkLabel(version_frame, text="Versão 1.2.0 (Enterprise)", font=ctk.CTkFont(size=10), text_color="#6B7280").pack()
@@ -206,10 +206,22 @@ class App(ctk.CTk):
         self.profile_bar = ctk.CTkFrame(self.main_container, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=8, border_width=1, border_color=("#E5E7EB", "#374151"))
         self.profile_bar.pack(fill="x", padx=40, pady=(30, 20))
         
-        ctk.CTkLabel(self.profile_bar, text="Conexão:", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#4B5563", "#9CA3AF")).pack(side="left", padx=(15, 5), pady=15)
+        lbl_conexao = ctk.CTkLabel(self.profile_bar, text="Conexão:", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#4B5563", "#9CA3AF"))
+        lbl_conexao.pack(side="left", padx=(15, 5), pady=15)
         self.conn_var = ctk.StringVar()
         self.combo_conns = ctk.CTkOptionMenu(self.profile_bar, variable=self.conn_var, command=self._on_connection_selected, width=220, fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"), button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280"))
         self.combo_conns.pack(side="left", padx=5, pady=15)
+        
+        # Intercepta o clique de abertura para reler config.json do disco (sincronismo CLI)
+        orig_clicked = self.combo_conns._clicked
+        def dropdown_clicked(event=None):
+            self._refresh_conn_dropdown_only()
+            orig_clicked(event)
+        self.combo_conns._clicked = dropdown_clicked
+        
+        # Botão de refresh manual ao lado do dropdown
+        self.btn_refresh_conn = ctk.CTkButton(self.profile_bar, text="", image=self._load_icon("refresh.png", (16,16)), width=35, height=30, fg_color="transparent", text_color=("#3B82F6", "#60A5FA"), hover_color=("#E5E7EB", "#374151"), border_width=0, command=self._refresh_conn_dropdown)
+        self.btn_refresh_conn.pack(side="left", padx=2, pady=15)
         
         # Botões de gerenciamento
         self.btn_add_conn = ctk.CTkButton(self.profile_bar, text="Novo", image=self._load_icon("new_conn.png", (16,16)), compound="left", fg_color="transparent", text_color=("#3B82F6", "#60A5FA"), hover_color=("#E5E7EB", "#374151"), border_width=0, font=ctk.CTkFont(size=14, weight="bold"), width=70, command=self._action_new_conn)
@@ -647,12 +659,32 @@ class App(ctk.CTk):
         txt.insert("1.0", msg)
         txt.configure(state="disabled")
 
-    def _refresh_conn_dropdown(self):
+    def _refresh_conn_dropdown_only(self):
+        """Recarrega a lista de conexões do arquivo config.json sem sobrescrever os inputs em edição na UI."""
+        self.config_mgr.current_config = self.config_mgr.load_config()
         conns = self._get_connections_list()
         names = [c.get("name", f"Conexao_{i}") for i, c in enumerate(conns)]
         if not names: names = ["Nenhuma Configurada"]
         self.combo_conns.configure(values=names)
         if conns:
+            if self.active_conn_idx >= len(conns):
+                self.active_conn_idx = 0
+                self.conn_var.set(names[self.active_conn_idx])
+                self._load_ui_from_active_conn()
+            else:
+                self.conn_var.set(names[self.active_conn_idx])
+        else: self.conn_var.set(names[0])
+
+    def _refresh_conn_dropdown(self):
+        """Recarrega a lista de conexões e atualiza completamente a UI do perfil ativo."""
+        self.config_mgr.current_config = self.config_mgr.load_config()
+        conns = self._get_connections_list()
+        names = [c.get("name", f"Conexao_{i}") for i, c in enumerate(conns)]
+        if not names: names = ["Nenhuma Configurada"]
+        self.combo_conns.configure(values=names)
+        if conns:
+            if self.active_conn_idx >= len(conns):
+                self.active_conn_idx = 0
             self.conn_var.set(names[self.active_conn_idx])
             self._load_ui_from_active_conn()
         else: self.conn_var.set(names[0])

@@ -53,6 +53,11 @@ class Orchestrator:
         if self.state_callback:
             self.state_callback(new_state, message)
 
+    @staticmethod
+    def _get_public_work_dir(*parts):
+        """Diretório público usado para dumps que o serviço do SQL Server precisa escrever."""
+        return os.path.join(os.environ.get('PUBLIC', 'C:\\Users\\Public'), 'PoneglyphTemp', *parts)
+
     def force_gfs_cleanup_batch(self, connections: list):
         """Limpa de forma massiva as conexÃµes listadas na entrada."""
         def task():
@@ -102,7 +107,7 @@ class Orchestrator:
                     
                     for db_idx, database_name in enumerate(database_names):
                         # Cria .bak num diretÃ³rio pÃºblico do SO garantindo nÃ£o-colisÃ£o e bypassando bloqueios de I/O do MSSQL
-                        public_temp = os.path.join(os.environ.get('PUBLIC', 'C:\\Users\\Public'), 'PoneglyphTemp')
+                        public_temp = self._get_public_work_dir()
                         os.makedirs(public_temp, exist_ok=True)
                         temp_bak_path = os.path.join(public_temp, f"poneglyph_{database_name}_{idx}_{db_idx}_temp.bak")
                         
@@ -147,7 +152,14 @@ class Orchestrator:
                             
                             # Limpa nomes especiais pra gerar o nome do arquivo final baseado no conn_name
                             clean_conn_name = "".join(c for c in conn_name if c.isalnum() or c in (' ', '-', '_')).strip()
-                            final_paths = storage.save_backup([t[0] for t in temp_baks], clean_conn_name, conn_cfg.get('destinations', []), conn_cfg.get('extras', []))
+                            final_paths = storage.save_backup(
+                                [t[0] for t in temp_baks],
+                                clean_conn_name,
+                                conn_cfg.get('destinations', []),
+                                conn_cfg.get('extras', []),
+                                engine_type,
+                                [t[1] for t in temp_baks]
+                            )
                             
                             if not final_paths:
                                 raise Exception("Destinos de armazenamento inacessÃ­veis ou pastas inexistentes.")
@@ -198,22 +210,29 @@ class Orchestrator:
             raw_dbs = conn_cfg.get('database', 'Unknown')
             known_dbs = [d.strip() for d in raw_dbs.split(',') if d.strip()]
             
-            public_temp = os.path.join(os.environ.get('PUBLIC', 'C:\\Users\\Public'), 'PoneglyphTemp')
+            public_temp = self._get_public_work_dir()
             os.makedirs(public_temp, exist_ok=True)
             extracted_baks = []
             
             try:
                 storage = LocalStorageEngine()
                 
+                engine_type = conn_cfg.get('engine', 'SQL Server')
+
                 # Se for um pacote Poneglyph ZSTD, extrai todos os bancos. Se jÃ¡ for bak bruto, usa direto.
                 if pgb_path.lower().endswith('.pgb'):
                     self._change_state("PROGRESS", f"[{conn_name}] Extraindo pacote blindado PGB...")
+                    manifest = storage.read_manifest(pgb_path)
+                    manifest_engine = manifest.get("engine")
+                    if manifest_engine and manifest_engine != engine_type:
+                        raise Exception(
+                            f"ProteÃ§Ã£o de motor acionada: este pacote PGB foi criado para '{manifest_engine}', "
+                            f"mas a conexÃ£o selecionada Ã© '{engine_type}'. Restore abortado."
+                        )
                     extracted_baks = storage.extract_backup(pgb_path, public_temp)
                     target_files = extracted_baks
                 else:
                     target_files = [pgb_path]
-                
-                engine_type = conn_cfg.get('engine', 'SQL Server')
                 
                 errors_count = 0
                 for target_file in target_files:
@@ -223,6 +242,14 @@ class Orchestrator:
                     self._change_state("PROGRESS", f"[{conn_name}] Injetando Restore ({engine_type}) no banco '{target_db}'...")
                     
                     try:
+                        detected_engine = storage.detect_payload_engine(target_file)
+                        if detected_engine != "Unknown" and detected_engine != engine_type:
+                            raise Exception(
+                                f"ProteÃ§Ã£o de motor acionada: o payload '{os.path.basename(target_file)}' "
+                                f"parece ser '{detected_engine}', mas a conexÃ£o selecionada Ã© '{engine_type}'. "
+                                "Restore abortado antes do Safety Backup."
+                            )
+
                         if engine_type == "MongoDB":
                             driver = MongoBackupEngine(
                                 host=conn_cfg['host'], port=conn_cfg['port'],
@@ -237,7 +264,7 @@ class Orchestrator:
                             )
                         driver.connect()
                         
-                        safety_backup_dir = os.path.join(os.getcwd(), 'backup')
+                        safety_backup_dir = self._get_public_work_dir('SafetyBackups')
                         os.makedirs(safety_backup_dir, exist_ok=True)
                         import time
                         safety_bak_path = os.path.join(safety_backup_dir, f"safety_{target_db}_{int(time.time())}.bak")

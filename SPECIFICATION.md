@@ -9,9 +9,10 @@ O **Poneglyph Backup** é uma solução de backup open-source (Licença MIT) des
 - **US03:** Como gestor de TI, quero aplicar políticas de retenção GFS em destino de armazenamento (local ou rede mapeada), para otimização de disco sem perder o histórico essencial (Diário, Semanal e Mensal).
 - **US04:** Como especialista em segurança, exijo que as credenciais sensíveis (senhas do banco) persistidas no arquivo de configuração local estejam fortemente criptografadas em repouso.
 - **US05:** Como sysadmin, preciso que o aplicativo injete seu registro em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` permitindo Inicialização Oculta (Minimizado) no System Tray de forma integrada ao Windows, além de proteger pastas com ACLs anti-ransomware.
-- **US06:** Como operador de banco de dados, quero um botão de Restauração Física capaz de descompactar pacotes `.pgb` multicontêiner e injetar todos os bancos automaticamente sem me obrigar a escolher cada banco em inputs manuais individuais. E exijo que o sistema tire uma **cópia preventiva automática de segurança** (Safety Backup) na raiz antes de sobrescrever as tabelas ativas.
+- **US06:** Como operador de banco de dados, quero um botão de Restauração Física capaz de descompactar pacotes `.pgb` multicontêiner e injetar todos os bancos automaticamente sem me obrigar a escolher cada banco em inputs manuais individuais. E exijo que o sistema tire uma **cópia preventiva automática de segurança** (Safety Backup) em diretório público acessível ao serviço do banco antes de sobrescrever dados ativos.
 - **US07:** Como arquiteto, desejo poder configurar a injeção de Arquivos e Pastas Adicionais (`extras`) dentro do contêiner de backup `.pgb` (formato TAR+ZSTD) que pode ser aberto nativamente com 7-Zip ou WinRAR.
 - **US08:** Como DevOps, desejo uma arquitetura multi-engine nativa com retrocompatibilidade completa para **MongoDB** (v3.0 até v8.0), permitindo dumps estruturados via mesmo pipeline de segurança.
+- **US09:** Como operador, quero que o Restore valide o motor do pacote antes de qualquer operação destrutiva, impedindo acidentalmente restaurar um backup MongoDB em uma conexão SQL Server ou um backup SQL Server em uma conexão MongoDB.
 
 ## 3. Critérios de Aceite da Interface Gráfica (UI)
 A interface deve ser construída em `CustomTkinter`, responsiva, com visual limpo e suporte aos temas (Light/Dark/System). Deve possuir as seguintes abas essenciais:
@@ -34,6 +35,19 @@ A interface deve ser construída em `CustomTkinter`, responsiva, com visual limp
 - **Critério 1:** Configuração intuitiva da rotina de agendamento com **presets de intervalo rápido** (1h, 2h, 3h, 4h, 6h, 8h, 12h) que preenchem automaticamente a lista de horários, eliminando cadastro manual repetitivo.
 - **Critério 2:** Controles numéricos para a contagem do algoritmo de expurgo (GFS): Quantos Diários (Filhos), Semanais (Pais) e Mensais (Avôs) manter de forma rotativa.
 - **Critério 3:** Um toggle obrigatório "Exigir DBCC CHECKDB" e a exibição configurável do "Timeout da Conexão" (default 3600s), garantindo que grandes volumes não quebrem o canal durante validações demoradas.
+
+### 3.4. Critérios de Restore Seguro
+- **Critério 1:** Todo pacote `.pgb` novo deve carregar um manifesto interno com o motor de origem, bancos incluídos e payloads gerados.
+- **Critério 2:** Antes da extração completa, Safety Backup ou Restore, o sistema deve comparar o motor do pacote com o motor da conexão selecionada.
+- **Critério 3:** Quando um pacote legado não possuir manifesto, payloads MongoDB em formato `mongodump --archive` devem ser detectados por assinatura binária e bloqueados em conexões SQL Server.
+- **Critério 4:** O Safety Backup preventivo de SQL Server deve ser gravado em uma pasta pública acessível ao serviço do SQL Server, evitando destinos protegidos como `Program Files`.
+- **Critério 5:** Falhas T-SQL de dump devem preservar o erro original do SQL Server no log para diagnóstico de permissão, caminho e I/O.
+
+### 3.5. Critérios de Compressão
+- **Critério 1:** O pacote `.pgb` deve usar compressão Zstandard em modo balanceado por padrão.
+- **Critério 2:** A compressão padrão deve priorizar previsibilidade de tempo de execução em rotinas frequentes.
+- **Critério 3:** Perfis futuros de compressão podem expor níveis mais altos para backups de arquivamento, desde que a interface deixe claro o custo de CPU e tempo.
+- **Critério 4:** Em SQL Server, a compressão nativa do `BACKUP DATABASE` deve ser avaliada como opção configurável, não como mudança silenciosa do padrão.
 
 ## 4. Conformidade LGPD e Auditoria
 - **Criptografia em Repouso:** As senhas da string de conexão serão cifradas pela biblioteca `cryptography` (algoritmo Fernet) de maneira determinística, protegendo o arquivo `config.json` contra acessos de usuários de baixo privilégio.

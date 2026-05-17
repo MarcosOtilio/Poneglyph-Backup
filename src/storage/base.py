@@ -8,7 +8,15 @@ class BaseStorageEngine(ABC):
     """
 
     @abstractmethod
-    def save_backup(self, source_file_path: str, database_name: str, destinations: List[str]) -> List[str]:
+    def save_backup(
+        self,
+        source_file_path: str,
+        database_name: str,
+        destinations: List[str],
+        extras: List[str] = None,
+        engine_type: str = "SQL Server",
+        database_names: List[str] = None
+    ) -> List[str]:
         """
         Comprime e transporta o pacote gerado pelo Driver e o persiste nos destinos configurados.
         Retorna a lista de caminhos absolutos dos artefatos salvos (.pgb).
