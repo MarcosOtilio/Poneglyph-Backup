@@ -10,14 +10,13 @@ if not exist "venv\Scripts\activate.bat" (
 )
 call venv\Scripts\activate.bat
 
-echo Invocando PyInstaller (OneDir Mode)...
-:: CORREÇÃO: Forçando o uso do PyInstaller estritamente de dentro da venv de 32-bits
-".\venv\Scripts\pyinstaller.exe" --noconfirm --windowed --uac-admin --icon="poneglyph-logo.ico" --add-data "src/assets;assets" --collect-all customtkinter --name "PoneglyphBackup" "src/main.py"
+echo Invocando PyInstaller (OneFile Mode)...
+".\venv\Scripts\pyinstaller.exe" --noconfirm --onefile --windowed --uac-admin --icon="poneglyph-logo.ico" --add-data "src/assets;assets" --collect-all customtkinter --name "PoneglyphBackup" "src/main.py"
 
 echo Rotina de Empacotamento de Saida Final...
-if exist "dist\PoneglyphBackup" (
+if exist "dist\PoneglyphBackup.exe" (
     cd dist
-    powershell -Command "Compress-Archive -Path 'PoneglyphBackup' -DestinationPath 'PoneglyphBackup_Win32.zip' -Force"
+    powershell -Command "Compress-Archive -Path 'PoneglyphBackup.exe' -DestinationPath 'PoneglyphBackup_Win32.zip' -Force"
     cd ..
     echo ========================================================
     echo COMPILACAO FINALIZADA!
@@ -26,4 +25,4 @@ if exist "dist\PoneglyphBackup" (
 ) else (
     echo ERRO: Processo de build PyInstaller falhou!
 )
-exit
+exit    

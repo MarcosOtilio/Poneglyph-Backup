@@ -15,24 +15,31 @@ class LocalStorageEngine(BaseStorageEngine):
     def __init__(self):
         self.security = SecurityManager()
 
-    def save_backup(self, source_file_path: str, database_name: str, destinations: List[str], extras: List[str] = None) -> List[str]:
+    def save_backup(self, source_files: List[str], base_name: str, destinations: List[str], extras: List[str] = None) -> List[str]:
         if extras is None: extras = []
-        if not os.path.exists(source_file_path):
-            raise FileNotFoundError(f"Source de backup não encontrado: {source_file_path}")
+        if not source_files:
+            raise FileNotFoundError("Nenhum source de backup fornecido para compactação.")
+            
+        for f in source_files:
+            if not os.path.exists(f):
+                raise FileNotFoundError(f"Source de backup não encontrado: {f}")
 
         # Regra Estrita de Nomenclatura ISO8601 exigida no SDD
         timestamp_iso8601 = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"poneglyph_{database_name}_{timestamp_iso8601}.pgb"
+        filename = f"poneglyph_{base_name}_{timestamp_iso8601}.pgb"
         final_paths = []
 
-        temp_tar_path = source_file_path + ".tar"
-        temp_pgb_path = source_file_path + ".pgb.tmp"
+        # Pega a pasta base do primeiro source pra jogar os arquivos temporários do tar
+        base_temp_dir = os.path.dirname(source_files[0])
+        temp_tar_path = os.path.join(base_temp_dir, f"poneglyph_{base_name}_temp.tar")
+        temp_pgb_path = os.path.join(base_temp_dir, f"poneglyph_{base_name}_temp.pgb.tmp")
         
-        logging.info("Envelopando dump primário e arquivos extras em estrutura TAR não-comprimida...")
+        logging.info("Envelopando dumps primários e arquivos extras em estrutura TAR não-comprimida...")
         try:
             import tarfile
             with tarfile.open(temp_tar_path, "w") as tar:
-                tar.add(source_file_path, arcname=os.path.basename(source_file_path))
+                for sf in source_files:
+                    tar.add(sf, arcname=os.path.basename(sf))
                 for extra in extras:
                     if os.path.exists(extra):
                         # Se for arquivo ou pasta, o tar lida recursivamente
@@ -50,20 +57,39 @@ class LocalStorageEngine(BaseStorageEngine):
 
             # Propagação I/O para N diretórios (Disco mecânico primário, HD Externo, SMB)
             for dest_dir in destinations:
+                success = False
                 try:
                     if not os.path.exists(dest_dir):
                         os.makedirs(dest_dir, exist_ok=True)
-                except OSError as e:
-                    logging.error(f"Local de destino inacessível ou falha de permissão: {dest_dir}. Erro: {e}")
-                    raise Exception(f"Local de destino inacessível: {dest_dir}. Verifique as permissões de acesso da rede ou se o disco externo está conectado.")
+                    
+                    final_path = os.path.join(dest_dir, filename)
+                    shutil.copy2(temp_pgb_path, final_path)
+                    
+                    # Chamada de Blindagem Win32 API (Ransomware Proof)
+                    self.security.apply_ntfs_protection(final_path)
+                    final_paths.append(final_path)
+                    logging.info(f"Transporte de pacote protegido alocado em: {final_path}")
+                    success = True
+                except Exception as e:
+                    logging.error(f"Falha de I/O no destino primário '{dest_dir}': {e}. Acionando REDUNDÂNCIA de contingência...")
                 
-                final_path = os.path.join(dest_dir, filename)
-                shutil.copy2(temp_pgb_path, final_path)
-                
-                # Chamada de Blindagem Win32 API (Ransomware Proof)
-                self.security.apply_ntfs_protection(final_path)
-                final_paths.append(final_path)
-                logging.info(f"Transporte de pacote protegido alocado em: {final_path}")
+                # Se falhou o destino primário, salva na pasta C:\\backup como contingência
+                if not success:
+                    try:
+                        fallback_dir = "C:\\backup"
+                        if not os.path.exists(fallback_dir):
+                            os.makedirs(fallback_dir, exist_ok=True)
+                        
+                        fallback_path = os.path.join(fallback_dir, filename)
+                        shutil.copy2(temp_pgb_path, fallback_path)
+                        
+                        # Blindagem de contingência
+                        self.security.apply_ntfs_protection(fallback_path)
+                        final_paths.append(fallback_path)
+                        logging.warning(f"🔥 REDUNDÂNCIA ATIVADA: Backup de contingência salvo com sucesso em: {fallback_path}")
+                    except Exception as fallback_err:
+                        logging.error(f"Erro catastrófico: Falha de escrita no destino primário E na redundância em 'C:\\backup': {fallback_err}")
+                        raise Exception(f"Falha total de armazenamento no destino primário '{dest_dir}' e na contingência em 'C:\\backup'.")
                 
         except Exception as e:
             logging.error(f"Falha de I/O na montagem do envelope TAR/ZSTD: {e}")
@@ -74,13 +100,14 @@ class LocalStorageEngine(BaseStorageEngine):
                 os.remove(temp_tar_path)
             if os.path.exists(temp_pgb_path):
                 os.remove(temp_pgb_path)
-            if os.path.exists(source_file_path):
-                os.remove(source_file_path)
-                
+            for sf in source_files:
+                if os.path.exists(sf):
+                    try: os.remove(sf)
+                    except: pass
         return final_paths
 
-    def extract_backup(self, pgb_path: str, output_dir: str) -> str:
-        """Pipeline reverso: Decomprime um pacote fechado Poneglyph (.pgb) de volta ao formato bruto (.bak)."""
+    def extract_backup(self, pgb_path: str, output_dir: str) -> List[str]:
+        """Pipeline reverso: Decomprime um pacote fechado Poneglyph (.pgb) e extrai todos os bancos (.bak)."""
         if not os.path.exists(pgb_path):
             raise FileNotFoundError(f"Pacote PGB Inacessível: {pgb_path}")
             
@@ -94,24 +121,30 @@ class LocalStorageEngine(BaseStorageEngine):
                 with open(temp_tar_path, 'wb') as f_out:
                     dctx.copy_stream(f_in, f_out)
             
-            logging.info("Reversão ZSTD concluída. Lendo contêiner TAR para extrair o Payload T-SQL...")
+            logging.info("Reversão ZSTD concluída. Lendo contêiner TAR para extrair os Payloads T-SQL...")
             import tarfile
+            extracted_files = []
             try:
                 with tarfile.open(temp_tar_path, "r") as tar:
-                    bak_member = next((m for m in tar.getmembers() if m.name.endswith(".bak")), None)
-                    if not bak_member:
-                        raise Exception("O pacote PGB não contém um payload SQL Válido (.bak).")
-                    tar.extract(bak_member, path=output_dir)
-                    final_bak_path = os.path.join(output_dir, bak_member.name)
+                    bak_members = [m for m in tar.getmembers() if m.name.endswith(".bak")]
+                        
+                    if not bak_members:
+                        raise Exception("O pacote PGB não contém nenhum payload Válido (.bak).")
+                        
+                    for member in bak_members:
+                        tar.extract(member, path=output_dir)
+                        extracted_files.append(os.path.join(output_dir, member.name))
+                        
             except tarfile.ReadError:
                 # Retrocompatibilidade: Se não for um TAR, trata como um dump Raw ZSTD antigo (v1.0)
                 logging.info("Pacote v1.0 Legacy detectado (Sem container TAR). Restaurando stream bruto.")
                 filename = os.path.basename(pgb_path).replace(".pgb", ".bak")
                 final_bak_path = os.path.join(output_dir, filename)
                 shutil.move(temp_tar_path, final_bak_path)
+                extracted_files.append(final_bak_path)
                 
-            logging.info("Reversão concluída com sucesso. Payload T-SQL exposto.")
-            return final_bak_path
+            logging.info(f"Reversão concluída com sucesso. {len(extracted_files)} payload(s) exposto(s).")
+            return extracted_files
         except Exception as e:
             logging.error(f"Falha de integridade durante a extração ZSTD: {e}")
             raise Exception(f"Falha na descompressão do pacote: O arquivo pode estar corrompido ou inacessível. Detalhe: {e}")

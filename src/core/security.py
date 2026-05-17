@@ -57,7 +57,18 @@ class SecurityManager:
         Modifica ACLs via Win32 API para proteger o arquivo final contra exclusões
         (Anti-Ransomware). Concede Full Control apenas para SYSTEM e Administradores.
         Aplica a flag READ-ONLY e destrói permissões herdadas de usuários comuns.
+        
+        NOTA: A proteção é IGNORADA em caminhos de rede (UNC), pois:
+        - Os SIDs locais (SYSTEM/Admins) não existem no servidor remoto
+        - Shares SMB possuem seu próprio controle de permissões
+        - Aplicar DACL restritiva em rede causa PermissionError ao tentar ler o arquivo
         """
+        # Detecta caminho de rede (UNC: \\server\share ou //server/share)
+        normalized = backup_filepath.replace('/', '\\')
+        if normalized.startswith('\\\\'):
+            logging.info(f"Caminho de rede detectado. Proteção ACL ignorada (gerida pelo servidor SMB): {backup_filepath}")
+            return
+        
         import win32security
         import ntsecuritycon as con
         

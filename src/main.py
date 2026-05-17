@@ -50,6 +50,13 @@ def main():
                 else: raise ValueError("Formato JSON inválido.")
                 
                 cfg_mgr = ConfigManager()
+                
+                # Re-criptografa senhas portáveis com a chave Fernet desta máquina
+                for c in conns_to_import:
+                    if c.get("_plaintext_password"):
+                        c["password"] = cfg_mgr.security.encrypt_data(c["_plaintext_password"])
+                        del c["_plaintext_password"]
+                
                 current_cfg = cfg_mgr.current_config
                 current_cfg["connections"].extend(conns_to_import)
                 cfg_mgr.save_config(current_cfg)
@@ -65,6 +72,14 @@ def main():
     # 4. Garante e renova as diretrizes no Startup do OS a cada boot
     startup_mgr = StartupManager()
     startup_mgr.install_startup_shortcut()
+
+    # 5. Provisiona silenciosamente os drivers ODBC requeridos se estiverem ausentes
+    try:
+        from src.core.driver_installer import ODBCDriverInstaller
+        ODBCDriverInstaller.check_and_install()
+    except Exception as e:
+        logging.error(f"Falha critica no DriverManager: {e}")
+
 
     # 4. Inicializa o Mainloop CustomTkinter e injeta dependências no TimeDaemon
     from src.core.scheduler import ScheduleDaemon

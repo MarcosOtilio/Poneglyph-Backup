@@ -1,6 +1,7 @@
 import threading
 import logging
 import os
+import time
 from datetime import datetime
 from src.core.database import DatabaseManager
 from src.core.scheduler import RetentionEngine
@@ -10,8 +11,8 @@ from src.storage.local import LocalStorageEngine
 
 class Orchestrator:
     """
-    O Coração do Sistema. Opera como Singleton para garantir controle unificado de threads.
-    Agora possui suporte a processamento em lote (Batch) de múltiplas conexões.
+    O CoraÃ§Ã£o do Sistema. Opera como Singleton para garantir controle unificado de threads.
+    Agora possui suporte a processamento em lote (Batch) de mÃºltiplas conexÃµes.
     """
     _instance = None
     _lock = threading.Lock()
@@ -33,17 +34,30 @@ class Orchestrator:
     def set_callback(self, callback_func):
         self.state_callback = callback_func
 
-    def _change_state(self, new_state: str, message: str = ""):
+    @staticmethod
+    def _format_elapsed(seconds):
+        """Converte segundos em formato humano (ex: 2m 35s, 1h 12m 5s)."""
+        s = int(seconds)
+        if s < 60:
+            return "{}s".format(s)
+        elif s < 3600:
+            return "{}m {}s".format(s // 60, s % 60)
+        else:
+            h = s // 3600
+            m = (s % 3600) // 60
+            return "{}h {}m {}s".format(h, m, s % 60)
+
+    def _change_state(self, new_state, message=""):
         self.current_state = new_state
         logging.info(f"[Orquestrador] Mapeamento de Estado: {new_state} | {message}")
         if self.state_callback:
             self.state_callback(new_state, message)
 
     def force_gfs_cleanup_batch(self, connections: list):
-        """Limpa de forma massiva as conexões listadas na entrada."""
+        """Limpa de forma massiva as conexÃµes listadas na entrada."""
         def task():
             if not self.run_mutex.acquire(blocking=False):
-                self._change_state("ERROR", "Mutex Block: Outra transação I/O está bloqueando o acesso.")
+                self._change_state("ERROR", "Mutex Block: Outra transaÃ§Ã£o I/O estÃ¡ bloqueando o acesso.")
                 return
             try:
                 engine = RetentionEngine()
@@ -55,20 +69,20 @@ class Orchestrator:
                     for db_name in db_names:
                         for dest in conn_cfg.get('destinations', []):
                             engine.apply_retention(dest, db_name, conn_cfg)
-                self._change_state("STANDBY", "Varredura de Expurgo concluída com sucesso.")
+                self._change_state("STANDBY", "Varredura de Expurgo concluÃ­da com sucesso.")
             except Exception as e:
-                self._change_state("ERROR", f"Falha catastrófica no motor de Retenção: {e}")
+                self._change_state("ERROR", f"Falha catastrÃ³fica no motor de RetenÃ§Ã£o: {e}")
             finally:
                 self.run_mutex.release()
 
         threading.Thread(target=task, daemon=True, name="ManualGFSTask").start()
 
     def execute_backup_batch(self, connections: list, is_manual: bool = False):
-        """Executa um lote de backups lógicos em série, respeitando bloqueios."""
+        """Executa um lote de backups lÃ³gicos em sÃ©rie, respeitando bloqueios."""
         def task():
             if not self.run_mutex.acquire(blocking=False):
                 if is_manual:
-                    self._change_state("ERROR", "Impossível intervir. Pipeline Agendada em andamento.")
+                    self._change_state("ERROR", "ImpossÃ­vel intervir. Pipeline Agendada em andamento.")
                 return
 
             try:
@@ -81,15 +95,19 @@ class Orchestrator:
                     if not database_names:
                         database_names = ['Unknown']
                         
+                    temp_baks = []
+                    
+                    engine_type = conn_cfg.get('engine', 'SQL Server')
+                    conn_start_time = time.time()
+                    
                     for db_idx, database_name in enumerate(database_names):
-                        # Cria .bak num diretório público do SO garantindo não-colisão e bypassando bloqueios de I/O do MSSQL
+                        # Cria .bak num diretÃ³rio pÃºblico do SO garantindo nÃ£o-colisÃ£o e bypassando bloqueios de I/O do MSSQL
                         public_temp = os.path.join(os.environ.get('PUBLIC', 'C:\\Users\\Public'), 'PoneglyphTemp')
                         os.makedirs(public_temp, exist_ok=True)
                         temp_bak_path = os.path.join(public_temp, f"poneglyph_{database_name}_{idx}_{db_idx}_temp.bak")
                         
                         try:
-                            engine_type = conn_cfg.get('engine', 'SQL Server')
-                            self._change_state("PROGRESS", f"[{conn_name}] Iniciando Extração {engine_type} para '{database_name}'...")
+                            self._change_state("PROGRESS", f"[{conn_name}] Iniciando ExtraÃ§Ã£o {engine_type} para '{database_name}'...")
                             
                             if engine_type == "MongoDB":
                                 driver = MongoBackupEngine(
@@ -107,33 +125,55 @@ class Orchestrator:
                             driver.connect()
                             
                             if conn_cfg.get('require_dbcc', True):
-                                self._change_state("PROGRESS", f"[{conn_name}] Validação de Integridade no banco '{database_name}'...")
+                                self._change_state("PROGRESS", f"[{conn_name}] ValidaÃ§Ã£o de Integridade no banco '{database_name}'...")
                                 driver.check_integrity()
 
                             driver.execute_backup(temp_bak_path)
                             driver.disconnect()
-                            
-                            self._change_state("PROGRESS", f"[{conn_name}] Envelopando pgb e Trancando ACLs ({database_name})...")
-                            storage = LocalStorageEngine()
-                            final_paths = storage.save_backup(temp_bak_path, database_name, conn_cfg.get('destinations', []), conn_cfg.get('extras', []))
-                            
-                            if not final_paths:
-                                raise Exception("Destinos de armazenamento inacessíveis ou pastas inexistentes.")
-                                
-                            file_size = os.path.getsize(final_paths[0])
-                            self.db_manager.log_event(conn_name + " / " + database_name, "SUCESSO", file_size, "PASS", "")
+                            temp_baks.append((temp_bak_path, database_name))
                             
                         except Exception as loop_err:
                             errors_count += 1
                             import traceback
                             error_msg = f"{str(loop_err)}\n\nTraceback:\n{traceback.format_exc()}"
-                            self.db_manager.log_event(conn_name + " / " + database_name, "FALHA CRÍTICA", 0, "FAILED", error_msg)
+                            self.db_manager.log_event(conn_name + " / " + database_name, "FALHA CRÃTICA", 0, f"FAILED ({engine_type})", error_msg)
                             self._change_state("ERROR", f"Falha em {conn_name} ({database_name}): {str(loop_err)}")
-                            import time; time.sleep(2) # Permite usuário ler o status antes de pular
+                            time.sleep(2) # Permite usuÃ¡rio ler o status antes de pular
+
+                    if temp_baks:
+                        try:
+                            self._change_state("PROGRESS", f"[{conn_name}] Envelopando mÃºltiplos bancos e arquivos extras no PGB...")
+                            storage = LocalStorageEngine()
+                            
+                            # Limpa nomes especiais pra gerar o nome do arquivo final baseado no conn_name
+                            clean_conn_name = "".join(c for c in conn_name if c.isalnum() or c in (' ', '-', '_')).strip()
+                            final_paths = storage.save_backup([t[0] for t in temp_baks], clean_conn_name, conn_cfg.get('destinations', []), conn_cfg.get('extras', []))
+                            
+                            if not final_paths:
+                                raise Exception("Destinos de armazenamento inacessÃ­veis ou pastas inexistentes.")
+                                
+                            file_size = os.path.getsize(final_paths[0])
+                            elapsed = time.time() - conn_start_time
+                            elapsed_str = self._format_elapsed(elapsed)
+                            
+                            # Registra sucesso para cada banco individualmente para fins de histÃ³rico
+                            for _, db_name in temp_baks:
+                                self.db_manager.log_event(conn_name + " / " + db_name, "SUCESSO", file_size, f"PASS ({engine_type})", f"Agrupado no pacote PGB | Tempo: {elapsed_str}")
+                                
+                        except Exception as pgb_err:
+                            errors_count += 1
+                            import traceback
+                            elapsed = time.time() - conn_start_time
+                            elapsed_str = self._format_elapsed(elapsed)
+                            error_msg = f"{str(pgb_err)}\n\nTempo decorrido: {elapsed_str}\n\nTraceback:\n{traceback.format_exc()}"
+                            self.db_manager.log_event(conn_name, "FALHA CRÃTICA", 0, f"FAILED ({engine_type})", error_msg)
+                            self._change_state("ERROR", f"Falha ao gerar pacote PGB para {conn_name}: {str(pgb_err)}")
+                            time.sleep(2)
                         finally:
-                            if os.path.exists(temp_bak_path):
-                                try: os.remove(temp_bak_path)
-                                except: pass
+                            for t, _ in temp_baks:
+                                if os.path.exists(t):
+                                    try: os.remove(t)
+                                    except: pass
 
                 if errors_count == 0:
                     self._change_state("STANDBY", "Ciclo de Backups finalizado com sucesso.")
@@ -151,57 +191,95 @@ class Orchestrator:
         """Pipeline reverso: Decripta e injeta um pacote .pgb ou .bak de volta no SQL Server."""
         def task():
             if not self.run_mutex.acquire(blocking=False):
-                self._change_state("ERROR", "Mutex Block: Outra transação I/O está bloqueando o acesso.")
+                self._change_state("ERROR", "Mutex Block: Outra transaÃ§Ã£o I/O estÃ¡ bloqueando o acesso.")
                 return
                 
             conn_name = conn_cfg.get('name', 'Desconhecido')
-            database_name = conn_cfg.get('database', 'Unknown')
+            raw_dbs = conn_cfg.get('database', 'Unknown')
+            known_dbs = [d.strip() for d in raw_dbs.split(',') if d.strip()]
+            
             public_temp = os.path.join(os.environ.get('PUBLIC', 'C:\\Users\\Public'), 'PoneglyphTemp')
             os.makedirs(public_temp, exist_ok=True)
-            extracted_bak = None
+            extracted_baks = []
             
             try:
                 storage = LocalStorageEngine()
                 
-                # Se for um pacote Poneglyph ZSTD, extrai primeiro. Se já for bak bruto, usa direto.
+                # Se for um pacote Poneglyph ZSTD, extrai todos os bancos. Se jÃ¡ for bak bruto, usa direto.
                 if pgb_path.lower().endswith('.pgb'):
                     self._change_state("PROGRESS", f"[{conn_name}] Extraindo pacote blindado PGB...")
-                    extracted_bak = storage.extract_backup(pgb_path, public_temp)
-                    target_file = extracted_bak
+                    extracted_baks = storage.extract_backup(pgb_path, public_temp)
+                    target_files = extracted_baks
                 else:
-                    target_file = pgb_path
+                    target_files = [pgb_path]
                 
                 engine_type = conn_cfg.get('engine', 'SQL Server')
-                self._change_state("PROGRESS", f"[{conn_name}] Injetando Restore ({engine_type}) no banco...")
                 
-                if engine_type == "MongoDB":
-                    driver = MongoBackupEngine(
-                        host=conn_cfg['host'], port=conn_cfg['port'],
-                        username=conn_cfg['username'], encrypted_password=conn_cfg['password'],
-                        database=database_name, timeout=conn_cfg.get('timeout', 3600)
-                    )
+                errors_count = 0
+                for target_file in target_files:
+                    # Tenta descobrir de qual banco esse bak pertence cruzando com os nomes do perfil
+                    target_db = next((db for db in known_dbs if f"_{db}_" in os.path.basename(target_file)), known_dbs[0] if known_dbs else "Unknown")
+                    
+                    self._change_state("PROGRESS", f"[{conn_name}] Injetando Restore ({engine_type}) no banco '{target_db}'...")
+                    
+                    try:
+                        if engine_type == "MongoDB":
+                            driver = MongoBackupEngine(
+                                host=conn_cfg['host'], port=conn_cfg['port'],
+                                username=conn_cfg['username'], encrypted_password=conn_cfg['password'],
+                                database=target_db, timeout=conn_cfg.get('timeout', 3600)
+                            )
+                        else:
+                            driver = SQLServerBackupEngine(
+                                host=conn_cfg['host'], port=conn_cfg['port'], instance=conn_cfg['instance'],
+                                username=conn_cfg['username'], encrypted_password=conn_cfg['password'],
+                                database=target_db, timeout=conn_cfg.get('timeout', 3600)
+                            )
+                        driver.connect()
+                        
+                        safety_backup_dir = os.path.join(os.getcwd(), 'backup')
+                        os.makedirs(safety_backup_dir, exist_ok=True)
+                        import time
+                        safety_bak_path = os.path.join(safety_backup_dir, f"safety_{target_db}_{int(time.time())}.bak")
+                        self._change_state("PROGRESS", f"[{conn_name}] Criando Safety Backup preventivo para '{target_db}'...")
+                        
+                        try:
+                            driver.execute_backup(safety_bak_path)
+                            self.db_manager.log_event(f"{conn_name} / {target_db}", "SUCESSO", 0, f"SAFETY BACKUP ({engine_type})", f"CÃ³pia salva em {safety_bak_path}")
+                        except Exception as sf_err:
+                            self.db_manager.log_event(f"{conn_name} / {target_db}", "FALHA CRÃTICA", 0, f"SAFETY BACKUP FAILED ({engine_type})", str(sf_err))
+                            raise Exception(f"Falha ao gerar Safety Backup preventivo. O Restore foi abortado por seguranÃ§a. Erro: {str(sf_err)}")
+                            
+                        self._change_state("PROGRESS", f"[{conn_name}] Injetando dados do Restore ({engine_type}) no banco '{target_db}'...")
+                        driver.execute_restore(target_file)
+                        driver.disconnect()
+                        
+                        self.db_manager.log_event(f"{conn_name} / {target_db}", "SUCESSO", 0, f"RESTORE ({engine_type})", f"Restaurado via {os.path.basename(pgb_path)}")
+                    except Exception as loop_e:
+                        errors_count += 1
+                        import traceback
+                        error_msg = f"{str(loop_e)}\n\nTraceback:\n{traceback.format_exc()}"
+                        self.db_manager.log_event(f"{conn_name} / {target_db}", "FALHA CRÃTICA", 0, f"RESTORE FAILED ({engine_type})", error_msg)
+                        self._change_state("ERROR", f"Falha no Restore de {target_db}: {str(loop_e)}")
+                        import time; time.sleep(2)
+
+                if errors_count == 0:
+                    self._change_state("STANDBY", "RestauraÃ§Ã£o Completa Finalizada com sucesso.")
                 else:
-                    driver = SQLServerBackupEngine(
-                        host=conn_cfg['host'], port=conn_cfg['port'], instance=conn_cfg['instance'],
-                        username=conn_cfg['username'], encrypted_password=conn_cfg['password'],
-                        database=database_name, timeout=conn_cfg.get('timeout', 3600)
-                    )
-                driver.connect()
-                driver.execute_restore(target_file)
-                driver.disconnect()
-                
-                self.db_manager.log_event(f"{conn_name} / {database_name}", "SUCESSO", 0, "RESTORE", f"Restaurado via arquivo {os.path.basename(pgb_path)}")
-                self._change_state("STANDBY", "Restauração Finalizada com sucesso.")
+                    self._change_state("ERROR", f"RestauraÃ§Ã£o finalizada com {errors_count} erro(s).")
+                    
             except Exception as e:
                 import traceback
                 error_msg = f"{str(e)}\n\nTraceback:\n{traceback.format_exc()}"
-                self.db_manager.log_event(conn_name + " / " + database_name, "FALHA CRÍTICA", 0, "RESTORE FAILED", error_msg)
-                self._change_state("ERROR", f"Falha no Restore: {str(e)}")
+                self.db_manager.log_event(conn_name, "FALHA CRÃTICA", 0, "RESTORE FAILED", error_msg)
+                self._change_state("ERROR", f"Falha CrÃ­tica no Restore: {str(e)}")
                 import time; time.sleep(2)
             finally:
-                if extracted_bak and os.path.exists(extracted_bak):
-                    try: os.remove(extracted_bak)
-                    except: pass
+                if extracted_baks:
+                    for f in extracted_baks:
+                        if os.path.exists(f):
+                            try: os.remove(f)
+                            except: pass
                 self._change_state("STANDBY", "Sistema operante.")
                 self.run_mutex.release()
 

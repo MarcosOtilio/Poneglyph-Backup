@@ -6,27 +6,33 @@ O Poneglyph Backup adota uma arquitetura modular baseada nos princípios **SOLID
 ## 2. Restrições Físicas de Infraestrutura
 Conforme as diretrizes do ambiente operacional corporativo, as seguintes políticas são obrigatórias:
 
-- **Interpretador Alvo:** Todas as execuções, testes e processos de compilação devem utilizar explicitamente o binário localizado em `C:\Python38-32\python.exe`. Isto garante a ponte correta em escopo x86 (32 bits) para drivers ODBC legados do SQL Server que residem no ambiente SysWOW64.
-- **Estratégia de Build (PyInstaller):** O empacotamento deve utilizar estritamente o formato de pasta distribuível (`--onedir`). O uso de arquivo único (`--onefile`) está bloqueado para viabilizar substituições pontuais em produção. A automação do build será padronizada em um script de lote (`build.bat`) que ativará a virtual env 32-bits, chamará o PyInstaller incluindo a injeção explícita de ativos visuais (`--add-data "src/assets;assets"`) e garantirá que o manifesto UAC (`requireAdministrator`) seja embutido no executável final (`.exe`).
+- **Interpretador Alvo:** Todas as execuções, testes e processos de compilação devem utilizar explicitamente o binário localizado em `C:\Python38-32\python.exe`. Isto garante a ponte correta em escopo x86 (32 bits) para drivers ODBC legados do SQL Server e drivers compatíveis de 32 bits no ambiente SysWOW64.
+- **Estratégia de Build (PyInstaller & Nuitka):** O sistema agora provê duas opções oficiais de compilação a partir da raiz: (1) **PyInstaller OneFile Mode** (`build.bat` / `simple_build.bat`), que encapsula o executável e seus binários embutidos de forma totalmente autônoma em um único arquivo `.exe` protegido com UAC manifest; (2) **Compilador Nuitka C++** (`build_nuitka.bat`), que traduz o código Python diretamente para instruções nativas em C++, otimizando performance e ofuscando reversão de código de forma militar.
 - **Dinamismo de Caminhos (Anti-Hardcoding):** Fica proibido fixar caminhos estáticos em qualquer camada. O sistema de arquivos interno (`config.py`) usará `pathlib.Path(__file__).resolve().parent` e consultará o gancho de extração do PyInstaller (`sys._MEIPASS`) dinamicamente. Esta regra blinda o aplicativo contra falhas de acesso aos ícones e banco de dados local quando o usuário renomear ou mover a pasta distribuível.
 
 ## 3. Diagrama de Módulos e Componentes
 
 ### 3.1. Módulo Core (`/core`)
 É a engrenagem principal da aplicação, orquestrando fluxos e blindando a segurança.
-- **`orchestrator.py`:** Classe singleton que gerencia o ciclo de vida global. Ela instancia o Driver, dispara a validação de integridade (DBCC), envia os arquivos ao Storage Engine e registra transações no banco de logs SQLite.
+- **`orchestrator.py`:** Classe singleton que gerencia o ciclo de vida global. Ela instancia o Driver, dispara a validação de integridade (DBCC), agrupa múltiplos dumps em lote, envia os arquivos em lote ao Storage Engine em um pacote único, e executa uma rotina rígida de **Safety Backup** automático na pasta `\backup` da raiz antes de autorizar qualquer operação de Restore. Registra o **tempo de execução** (cronômetro) de cada ciclo de backup nos logs de auditoria SQLite.
 - **`scheduler.py`:** Thread paralela (`daemon`) que avalia as janelas de manutenção cadastradas na interface e dispara jobs proativamente.
 - **`security.py`:** Módulo de segurança atuando em dois níveis: (1) Chamadas Win32 API para aplicar *Access Control Lists* (ACLs) anti-ransomware nos backups; (2) Provedor de chaves Fernet para criptografar strings de conexão e os dados sensíveis inseridos no banco SQLite de auditoria.
 - **`config.py`:** Gerencia as configurações globais (JSON) e a injeção via `winreg` para inicialização automática no Windows com suporte à execução invisível (Minimizado na Bandeja).
+- **`driver_installer.py`:** Gerencia o provisionamento e instalação silenciosa de drivers ODBC 18 (x86 e x64) a partir dos recursos embutidos em `/assets/drivers` utilizando consulta e verificação de registro local.
+
 
 ### 3.2. Módulo de Drivers (`/drivers`)
 - **Abstração (`base.py`):** Define a classe base abstrata `BaseBackupEngine` exigindo métodos como `validate_integrity()` e `export()`.
-- **Implementação (`sql_server.py`):** Instância concreta que utiliza `pyodbc` 32-bits para lançar queries `BACKUP DATABASE` nativas e rodar validações estruturais no servidor alvo. (Módulo preparado para extensão `mongo.py`).
+- **Implementação SQL Server (`sql_server.py`):** Instância concreta que utiliza `pyodbc` 32-bits para lançar queries `BACKUP DATABASE` nativas e rodar validações estruturais no servidor alvo.
+- **Implementação MongoDB (`mongo.py`):** Instância concreta baseada em `pymongo` (v3.13.0) que detecta a wire-version do servidor e se conecta de forma isolada, gerindo de forma transparente backups lógicos compatíveis de MongoDB v3.0 até v8.0.
 
 ### 3.3. Módulo de Storage (`/storage`)
 - **Abstração (`base.py`):** Classe `BaseStorageEngine` contendo as regras de transporte `save_backup()` e de expurgo `apply_gfs_retention()`.
-- **Implementação (`local.py`):** Responsável por encapsular arquivos SQL e pastas extras num contêiner TAR comprimido com ZSTD (`.pgb`), movendo para destinos finais (HD local ou SMB) aplicando ativamente o histórico rotativo GFS.
+- **Implementação (`local.py`):** Responsável por agrupar os backups temporários de múltiplos bancos em um contêiner TAR comprimido com ZSTD em lote (`.pgb`) associado ao perfil de conexão, otimizando drasticamente a taxa de compressão e reduzindo a fragmentação no disco destino (HD local ou SMB). No Restore, realiza a extração automática de todos os payloads do contêiner e orquestra a reinjeção de volta aos respectivos destinos de banco de dados.
 
 ### 3.4. Módulo de UI (`/ui`), SQLite e Tray Icon
 - **Banco de Dados (SQLite):** As métricas e histórico de execução são persistidos localmente. Nenhuma inserção ou seleção vaza conteúdo sensível; todo o fluxo de I/O de colunas críticas passa pela camada de criptografia do `security.py`. Os dados são recuperados em memória estritamente na hora de popular a interface.
-- **CustomTkinter & Pystray:** A interface atua de forma puramente reativa sem trancar processos da mainloop. O System Tray (*pystray*) é a entidade persistente no desktop, alimentada em background e consumindo arquivos em formato nativo do Windows (`.ico`) situados em `/src/assets/`.
+- **CustomTkinter & Pystray:** A interface atua de forma puramente reativa sem trancar processos da mainloop. O System Tray (*pystray*) é a entidade permanente. **Nota Importante:** Todas as requisições de rede e conexões (como testes de banco e Discovery) são processadas em Threads assíncronas isoladas, evitando que o CustomTkinter congele a interface sob cenários de DNS indisponível ou queda de servidores dos clientes.
+- **CTkTextbox (Bancos):** Para suportar a visualização legível de múltiplos bancos em batch, o campo de seleção de bases adota uma exibição vertical utilizando quebra de linha física ao invés do input linear padrão.
+- **Status Global (Wrapping):** O card de status global, posicionado na aba Backup, utiliza `wraplength` para quebra automática de textos longos sem ocultação de informações.
+- **Presets de Agendamento:** O cronograma automático dispõe de botões de intervalo rápido (1h, 2h, 3h, 4h, 6h, 8h, 12h) que preenchem automaticamente a lista de horários, eliminando cadastro manual repetitivo.

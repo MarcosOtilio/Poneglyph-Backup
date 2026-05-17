@@ -23,28 +23,78 @@ class SQLServerBackupEngine(BaseBackupEngine):
         self.connection = None
 
     def connect(self):
-        """Consome o driver ativo ODBC do Windows."""
+        """Consome o melhor driver ODBC disponível no Windows (auto-detecção)."""
+        # 1. Pre-flight rápido via Socket TCP (evita loops longos de timeouts cumulativos de ODBC)
+        if not self.instance:
+            import socket
+            try:
+                s = socket.create_connection((self.host, int(self.port or 1433)), timeout=2.0)
+                s.close()
+            except Exception as e:
+                logging.error(f"SQLServerBackupEngine: Socket pre-flight falhou para {self.host}:{self.port} - {e}")
+                raise ConnectionError(
+                    f"Não foi possível estabelecer contato com o SQL Server em '{self.host}:{self.port or 1433}'.\n"
+                    "Causa comum: O SQL Server não está aceitando conexões TCP/IP nesta porta.\n\n"
+                    "Por favor, verifique:\n"
+                    "1. Se o serviço do SQL Server está rodando.\n"
+                    "2. Se o protocolo TCP/IP está HABILITADO no SQL Server Configuration Manager.\n"
+                    "3. Se a porta TCP 1433 está liberada no Firewall do Windows.\n"
+                    f"Detalhe técnico: {e}"
+                )
+
         server_str = f"{self.host},{self.port}"
         if self.instance:
             server_str = f"{self.host}\\{self.instance},{self.port}"
-            
-        connection_string = (
-            "DRIVER={SQL Server};"
-            f"SERVER={server_str};"
-            f"DATABASE={self.database};"
-            f"UID={self.username};"
-            f"PWD={self.password}"
-        )
         
-        try:
-            # Autocommit obrigatório para emitir dumps físicos / DBCC diretos
-            # O timeout de LOGIN deve ser curto (10s) para não congelar a fila se o server cair.
-            # O timeout das queries é gerido separadamente (ou infinito) para dumps de horas.
-            self.connection = pyodbc.connect(connection_string, autocommit=True, timeout=10)
-            logging.info(f"Conexão ODBC estabelecida em: {server_str}")
-        except pyodbc.Error as e:
-            logging.error(f"Bloqueio na autenticação T-SQL: {e}")
-            raise ConnectionError(f"Falha de autenticação ODBC ou servidor Offline. Detalhe: {e}")
+        # Ordem de preferência: moderno → legado
+        driver_candidates = [
+            "ODBC Driver 18 for SQL Server",
+            "ODBC Driver 17 for SQL Server",
+            "ODBC Driver 13 for SQL Server",
+            "SQL Server Native Client 11.0",
+            "SQL Server",
+        ]
+        
+        # Filtra apenas os drivers realmente instalados no sistema
+        installed_drivers = pyodbc.drivers()
+        available = [d for d in driver_candidates if d in installed_drivers]
+        
+        if not available:
+            raise ConnectionError(
+                "Nenhum driver ODBC do SQL Server encontrado nesta máquina.\n"
+                f"Drivers instalados: {installed_drivers}\n"
+                "Instale o 'ODBC Driver 17 for SQL Server' (32-bits) em:\n"
+                "https://learn.microsoft.com/pt-br/sql/connect/odbc/download-odbc-driver-for-sql-server"
+            )
+        
+        last_error = None
+        for driver_name in available:
+            connection_string = (
+                f"DRIVER={{{driver_name}}};"
+                f"SERVER={server_str};"
+                f"DATABASE={self.database};"
+                f"UID={self.username};"
+                f"PWD={self.password}"
+            )
+            # Drivers 18+ exigem TrustServerCertificate para conexões sem certificado
+            if "18" in driver_name:
+                connection_string += ";TrustServerCertificate=yes"
+            
+            try:
+                self.connection = pyodbc.connect(connection_string, autocommit=True, timeout=10)
+                logging.info(f"Conexão ODBC estabelecida via '{driver_name}' em: {server_str}")
+                return
+            except pyodbc.Error as e:
+                last_error = e
+                logging.warning(f"Driver '{driver_name}' falhou: {e}. Tentando próximo...")
+                continue
+        
+        logging.error(f"Todos os drivers ODBC falharam para {server_str}. Último erro: {last_error}")
+        raise ConnectionError(
+            f"Falha de autenticação ODBC ou servidor Offline.\n"
+            f"Driver(s) testado(s): {', '.join(available)}\n"
+            f"Detalhe: {last_error}"
+        )
 
     def check_integrity(self) -> bool:
         """Gatilho primário para proteger contra o Backup de Bancos Corrompidos."""

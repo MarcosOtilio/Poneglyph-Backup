@@ -4,7 +4,7 @@
 [![Python: 3.8 (32-bit)](https://shields.io)](https://python.org)
 [![Platform: Windows](https://shields.io)](https://microsoft.com)
 
-**Poneglyph Backup** é um utilitário open-source de proteção de dados de nível corporativo, projetado especificamente para ambientes Windows. Desenvolvido em Python 3.8 (32-bit), ele garante compatibilidade universal com arquiteturas legadas e modernas, atuando de forma autônoma como um guardião imutável dos seus bancos de dados.
+**Poneglyph Backup** é um utilitário open-source de proteção de dados de nível corporativo, projetado especificamente para ambientes Windows. Desenvolvido em Python 3.8 (32-bit), ele garante compatibilidade universal com arquiteturas legadas e modernas, atuando de forma autônoma como um guardião imutável dos seus bancos de dados **SQL Server** e **MongoDB** (v3.0 a v8.0).
 
 ---
 
@@ -29,12 +29,15 @@ O Poneglyph abstrai o uso do SQL Server ao realizar varreduras automatizadas nos
 
 ## 🚀 Recursos Principais
 
-- **Abstração de Drivers (SOLID):** Core desacoplado por interfaces. Inicialmente integrado ao Microsoft SQL Server via `pyodbc`, preparado para acoplar drivers de PostgreSQL ou MySQL no futuro.
+- **Abstração de Drivers (SOLID):** Core desacoplado por interfaces. Integrado nativamente ao **Microsoft SQL Server** via `pyodbc` e ao **MongoDB** (v3.0–v8.0) via `pymongo`, com timeouts granulares por operação e degradação graciosa na validação de integridade.
 - **Retenção Avançada (GFS):** Algoritmo nativo baseado no modelo *Grandfather-Father-Son* (Manutenção inteligente de backups Diários, Semanais e Mensais) para economia de espaço.
-- **Envelope Multi-Arquivos (TAR+ZSTD):** Utilização nativa de um contêiner TAR comprimido com o algoritmo **Zstandard (ZSTD)**, mascarado sob a extensão proprietária `.pgb`. Permite incluir pastas extras no backup e pode ser aberto facilmente via 7-Zip/WinRAR em caso de Disaster Recovery.
+- **Envelope Multi-Banco (TAR+ZSTD):** Consolidação de múltiplos dumps de bancos em um único contêiner TAR comprimido com **Zstandard (ZSTD)**, mascarado sob a extensão `.pgb`. Otimiza o dicionário de compressão global e reduz fragmentação em destinos de rede.
 - **Furtividade no Boot (Stealth Startup):** Injeção em Registro (`HKCU\Run`) com suporte à Inicialização Oculta no System Tray de forma 100% autônoma.
-- **System Tray Inteligente:** Badge colorido (verde/azul/vermelho) gerado dinamicamente via `PIL` sobre a sua logomarca corporativa, indicando o status atual do robô na bandeja do sistema de forma não intrusiva, mas alertando caso hajam erros pendentes.
-- **Portabilidade e Deploy Inteligente:** Ferramentas nativas para gerenciamento de perfis de conexão. Permite Exportar/Importar *presets* JSON via Painel Gráfico, além de suportar injeção autônoma via CLI (`poneglyph.exe --import "config.json"`) para automação com ferramentas de RMM (Remote Monitoring and Management).
+- **System Tray Inteligente:** Badge colorido (verde/azul/vermelho) gerado dinamicamente via `PIL` sobre a sua logomarca corporativa, indicando o status atual do robô na bandeja do sistema.
+- **Presets de Agendamento Rápido:** Botões de intervalo (1h, 2h, 3h, 4h, 6h, 8h, 12h) que preenchem automaticamente o cronograma de backup, eliminando cadastro manual.
+- **Cronômetro de Performance:** Cada ciclo de backup registra o tempo de execução nos logs de auditoria (ex: `Tempo: 2m 35s`), permitindo análise de performance.
+- **Safety Backup Preventivo:** Antes de qualquer operação de Restore, o sistema cria automaticamente uma cópia de segurança do banco ativo na pasta `\backup`.
+- **Portabilidade e Deploy Inteligente:** Ferramentas nativas para Exportar/Importar *presets* JSON via GUI, além de suportar injeção autônoma via CLI (`poneglyph.exe --import "config.json"`) para automação com ferramentas de RMM.
 
 ---
 
@@ -58,8 +61,9 @@ C:\Caminho\Para\poneglyph.exe --import "C:\Caminho\do\seu\perfil_cliente.json"
 ## ⚙️ Pré-requisitos de Instalação
 
 Como o aplicativo é compilado em **32-bits** para garantir compatibilidade com sistemas legados, o servidor Windows de destino deve possuir obrigatoriamente:
-1. **Driver ODBC do SQL Server de 32-bits** instalado. Em sistemas operacionais de 64-bits, certifique-se de configurar a conexão através do gerenciador ODBC localizado em `C:\Windows\SysWOW64\odbcad32.exe`.
-2. Execução obrigatória em modo **Administrador** (UAC elevado).
+1. **Driver ODBC do SQL Server de 32-bits** instalado (para conexões SQL Server). Em sistemas operacionais de 64-bits, certifique-se de configurar a conexão através do gerenciador ODBC localizado em `C:\Windows\SysWOW64\odbcad32.exe`.
+2. **MongoDB Server** compatível (v3.0 a v8.0) para conexões MongoDB. As ferramentas `mongodump`/`mongorestore` são embutidas na pasta de assets.
+3. Execução obrigatória em modo **Administrador** (UAC elevado).
 
 ---
 

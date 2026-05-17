@@ -19,7 +19,7 @@ class DynamicListFrame(ctk.CTkFrame):
         ctk.CTkLabel(header, text=title, font=title_font, text_color=("#111827", "#F9FAFB")).pack(side="left")
         ctk.CTkButton(header, text=add_text, width=80, fg_color="transparent", text_color=("#3B82F6", "#60A5FA"), border_width=1, border_color=("#3B82F6", "#60A5FA"), hover_color=("#EFF6FF", "#1E3A8A"), command=self.add_item).pack(side="right")
         
-        self.list_frame = ctk.CTkScrollableFrame(self, height=100, fg_color="transparent")
+        self.list_frame = ctk.CTkScrollableFrame(self, height=70, fg_color="transparent")
         self.list_frame.pack(fill="both", expand=True, padx=10, pady=10)
         self.row_widgets = []
         self.set_items(items)
@@ -175,8 +175,8 @@ class App(ctk.CTk):
         
         logo_bg = ctk.CTkFrame(self.sidebar, fg_color="transparent", corner_radius=0)
         logo_bg.pack(pady=(30, 40), padx=20, fill="x")
-        self.logo_label = ctk.CTkLabel(logo_bg, text="", image=self._load_icon("logomarca.png", (200, 150)))
-        self.logo_label.pack(pady=15)
+        self.logo_label = ctk.CTkLabel(logo_bg, text="", image=self._load_icon("logomarca.png", (220, 150)))
+        self.logo_label.pack(pady=10)
         
         self.btn_backup = self._create_nav_button("  BACKUP", "backup", "backup.png")
         self.btn_settings = self._create_nav_button("  CONEXÃO", "settings", "connection.png")
@@ -275,9 +275,9 @@ class App(ctk.CTk):
         card_src = ctk.CTkFrame(flow_center, fg_color=("#FFFFFF", "#2B2B2B"), width=240, height=260, corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
         card_src.pack_propagate(False)
         card_src.grid(row=0, column=0, padx=20)
-        ctk.CTkLabel(card_src, text="", image=self._load_icon("source.png", (70, 70))).pack(pady=(50, 10))
-        self.lbl_src_title = ctk.CTkLabel(card_src, text="Entire PC", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB"))
-        self.lbl_src_title.pack()
+        ctk.CTkLabel(card_src, text="", image=self._load_icon("source.png", (70, 70))).pack(pady=(30, 10))
+        self.lbl_src_title = ctk.CTkLabel(card_src, text="Entire PC", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#111827", "#F9FAFB"), wraplength=210, justify="center")
+        self.lbl_src_title.pack(padx=10)
         
         lbl_conn = ctk.CTkLabel(flow_center, text="· · · · ·  ( ℹ )  · · · · ·", font=ctk.CTkFont(size=30, weight="bold"), text_color=("#3B82F6", "#60A5FA"))
         lbl_conn.grid(row=0, column=1)
@@ -304,6 +304,13 @@ class App(ctk.CTk):
         
         self.btn_restore = ctk.CTkButton(footer, text="Restaurar", fg_color="transparent", text_color=("#F59E0B", "#FCD34D"), border_color=("#F59E0B", "#FCD34D"), border_width=2, hover_color=("#FEF3C7", "#78350F"), font=ctk.CTkFont(size=14, weight="bold"), height=40, command=self.action_restore_backup)
         self.btn_restore.pack(side="right", padx=10)
+
+        # Card de Status Global no topo da aba Backup
+        status_card = ctk.CTkFrame(self.view_backup, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=8, border_width=1, border_color=("#E5E7EB", "#374151"))
+        status_card.pack(side="top", fill="x", pady=(0, 10))
+        ctk.CTkLabel(status_card, text="Status Global:", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#6B7280", "#9CA3AF")).pack(side="left", padx=(20, 10), pady=10)
+        self.lbl_status = ctk.CTkLabel(status_card, text="STANDBY", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#2ECC71", "#2ECC71"), wraplength=600, justify="left")
+        self.lbl_status.pack(side="left", fill="x", expand=True, padx=5, pady=10)
 
     def _build_view_settings(self):
         action_bar = ctk.CTkFrame(self.view_settings, fg_color="transparent")
@@ -374,7 +381,8 @@ class App(ctk.CTk):
         make_label(7, 0, "Bancos:")
         db_frame = ctk.CTkFrame(grid, fg_color="transparent")
         db_frame.grid(row=7, column=1, sticky="w", pady=8, padx=(0, 10))
-        self.entry_db = ctk.CTkEntry(db_frame, width=210, placeholder_text="banco1, banco2...", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_db = ctk.CTkTextbox(db_frame, width=210, height=60, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_db.insert("1.0", "Opcional")
         self.entry_db.pack(side="left")
         self.btn_fetch_dbs = ctk.CTkButton(db_frame, text="", image=self._load_icon("automation.png", (16,16)), width=35, fg_color=("#E5E7EB", "#4B5563"), text_color=("#111827", "#F9FAFB"), hover_color=("#D1D5DB", "#6B7280"), command=self.action_fetch_databases)
         self.btn_fetch_dbs.pack(side="left", padx=(5, 0))
@@ -461,7 +469,25 @@ class App(ctk.CTk):
         self.entry_monthly = ctk.CTkEntry(self.frame_gfs, width=60, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
         self.entry_monthly.grid(row=3, column=1)
         
-        self.sched_list = DynamicListFrame(col2, "Cronograma Automático (HH:MM)", [], add_text="+ Horário", is_path=False, title_font=ctk.CTkFont(size=14, weight="bold"))
+        ctk.CTkLabel(col2, text="Cronograma Automático", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(0, 5))
+        
+        # Presets de intervalo rápido
+        preset_frame = ctk.CTkFrame(col2, fg_color=("#F3F4F6", "#374151"), corner_radius=8)
+        preset_frame.pack(fill="x", pady=(0, 10))
+        ctk.CTkLabel(preset_frame, text="Presets:", font=ctk.CTkFont(size=12, weight="bold"), text_color=("#6B7280", "#9CA3AF")).pack(side="left", padx=(10, 5), pady=8)
+        
+        presets = [
+            ("1h", 1), ("2h", 2), ("3h", 3), ("4h", 4), ("6h", 6), ("8h", 8), ("12h", 12)
+        ]
+        for label, interval in presets:
+            ctk.CTkButton(
+                preset_frame, text=label, width=42, height=28, corner_radius=6,
+                fg_color=("#E5E7EB", "#4B5563"), text_color=("#111827", "#F9FAFB"),
+                hover_color=("#3B82F6", "#2563EB"), font=ctk.CTkFont(size=12, weight="bold"),
+                command=lambda h=interval: self._apply_schedule_preset(h)
+            ).pack(side="left", padx=2, pady=8)
+        
+        self.sched_list = DynamicListFrame(col2, "Horários (HH:MM)", [], add_text="+ Horário", is_path=False, title_font=ctk.CTkFont(size=14, weight="bold"))
         self.sched_list.pack(fill="both", expand=True)
         
         ctk.CTkFrame(col1, height=1, fg_color=("#E5E7EB", "#374151")).pack(fill="x", pady=15)
@@ -490,6 +516,12 @@ class App(ctk.CTk):
         if mode == "Quantidade": self.frame_qty.pack(pady=10, anchor="w")
         elif mode == "Dias": self.frame_age.pack(pady=10, anchor="w")
         elif mode == "GFS": self.frame_gfs.pack(pady=10, anchor="w")
+
+    def _apply_schedule_preset(self, interval_hours: int):
+        """Gera automaticamente os horários de backup a cada N horas e preenche o cronograma."""
+        hours = list(range(0, 24, interval_hours))
+        times = [f"{h:02d}:00" for h in hours]
+        self.sched_list.set_items(times)
 
     def show_gfs_info(self):
         msg = (
@@ -523,7 +555,6 @@ class App(ctk.CTk):
             lbl.pack(pady=(5, 15))
             return lbl
 
-        self.lbl_status = make_card(frame_cards, "Status Global", ("#2ECC71", "#2ECC71"))
         self.lbl_storage = make_card(frame_cards, "Armazenamento", ("#111827", "#F9FAFB"))
         
         filter_bar = ctk.CTkFrame(self.view_activity, fg_color="transparent")
@@ -677,13 +708,19 @@ class App(ctk.CTk):
                     else: conns_to_import = [new_conn]
                 elif isinstance(new_conn, list): conns_to_import = new_conn
                 else: raise ValueError("Formato de arquivo JSON não reconhecido.")
+                
+                # Re-criptografa senhas portáveis com a chave Fernet desta máquina
+                for c in conns_to_import:
+                    if c.get("_plaintext_password"):
+                        c["password"] = self.config_mgr.security.encrypt_data(c["_plaintext_password"])
+                        del c["_plaintext_password"]
                     
                 cfg = self.config_mgr.current_config
                 cfg["connections"].extend(conns_to_import)
                 self.config_mgr.save_config(cfg)
                 self.active_conn_idx = len(cfg["connections"]) - 1
                 self._refresh_conn_dropdown()
-                messagebox.showinfo("Importação", f"{len(conns_to_import)} perfil(is) importado(s) com sucesso!")
+                messagebox.showinfo("Importação", f"{len(conns_to_import)} perfil(is) importado(s) com sucesso!\n\nAs senhas foram re-criptografadas com a chave desta máquina.")
             except Exception as e:
                 messagebox.showerror("Erro", f"Falha na importação:\n{str(e)}")
 
@@ -692,11 +729,22 @@ class App(ctk.CTk):
         if not conn: return
         file_path = filedialog.asksaveasfilename(defaultextension=".json", filetypes=[("Arquivos JSON", "*.json")], title="Exportar Configuração de Perfil", initialfile=f"{conn.get('name', 'perfil')}.json")
         if file_path:
-            import json
+            import json, copy
             try:
+                export_data = copy.deepcopy(conn)
+                # Descriptografa a senha para tornar o JSON portável entre máquinas
+                if export_data.get("password"):
+                    try:
+                        plain_pwd = self.config_mgr.security.decrypt_data(export_data["password"])
+                        export_data["_plaintext_password"] = plain_pwd
+                        del export_data["password"]
+                    except Exception:
+                        # Se não conseguir descriptografar, remove o campo para evitar lixo
+                        export_data.pop("password", None)
+                
                 with open(file_path, 'w', encoding='utf-8') as f:
-                    json.dump(conn, f, indent=4)
-                messagebox.showinfo("Exportação", f"Perfil '{conn.get('name')}' exportado com sucesso!")
+                    json.dump(export_data, f, indent=4)
+                messagebox.showinfo("Exportação", f"Perfil '{conn.get('name')}' exportado com sucesso!\n\nA senha foi incluída em texto plano no JSON para portabilidade. Apague o arquivo após a importação no cliente.")
             except Exception as e:
                 messagebox.showerror("Erro", f"Falha na exportação:\n{str(e)}")
 
@@ -710,7 +758,7 @@ class App(ctk.CTk):
         self.entry_host.delete(0, 'end'); self.entry_host.insert(0, conn.get("host", ""))
         self.entry_port.delete(0, 'end'); self.entry_port.insert(0, str(conn.get("port", "1433")))
         self.entry_instance.delete(0, 'end'); self.entry_instance.insert(0, conn.get("instance", ""))
-        self.entry_db.delete(0, 'end'); self.entry_db.insert(0, conn.get("database", ""))
+        self.entry_db.delete("1.0", "end"); self.entry_db.insert("1.0", conn.get("database", "").replace(",", "\n"))
         self.entry_user.delete(0, 'end'); self.entry_user.insert(0, conn.get("username", ""))
         self.entry_pass.delete(0, 'end')
         self.dest_list.set_items(conn.get("destinations", []))
@@ -735,7 +783,9 @@ class App(ctk.CTk):
         self._on_retention_mode_change(self.retention_mode.get())
         
         # Update Diagram
-        self.lbl_src_title.configure(text=conn.get("database", "Banco Desconhecido"))
+        raw_db = conn.get("database", "Banco Desconhecido")
+        dbs = [d.strip() for d in raw_db.split(",") if d.strip()]
+        self.lbl_src_title.configure(text="\n".join(dbs) if dbs else "Banco Desconhecido")
         self.lbl_dest_sub.configure(text=f"{len(conn.get('destinations', []))} Destinos")
 
     def action_fetch_databases(self):
@@ -806,7 +856,7 @@ class App(ctk.CTk):
                         scroll.pack(fill="both", expand=True, padx=15, pady=5)
                         
                         cb_vars = {}
-                        current_dbs = [d.strip() for d in self.entry_db.get().split(",") if d.strip()]
+                        current_dbs = [d.strip() for d in self.entry_db.get("1.0", "end-1c").replace(",", "\n").split("\n") if d.strip()]
                         for db in dbs:
                             var = ctk.BooleanVar(value=(db in current_dbs))
                             cb = ctk.CTkCheckBox(scroll, text=db, variable=var, text_color=("#111827", "#F9FAFB"))
@@ -815,8 +865,8 @@ class App(ctk.CTk):
                             
                         def on_confirm():
                             selected = [db for db, var in cb_vars.items() if var.get()]
-                            self.entry_db.delete(0, 'end')
-                            self.entry_db.insert(0, ", ".join(selected))
+                            self.entry_db.delete("1.0", "end")
+                            self.entry_db.insert("1.0", "\n".join(selected))
                             popup.destroy()
                             
                         ctk.CTkButton(popup, text="Confirmar Seleção", command=on_confirm, height=40).pack(pady=15, padx=20, fill="x")
@@ -834,83 +884,132 @@ class App(ctk.CTk):
             messagebox.showerror("Erro Crítico", str(err))
 
     def _test_connection_logic(self):
-        engine = self.entry_engine.get()
-        host = self.entry_host.get()
-        port = self.entry_port.get() or "1433"
-        instance = self.entry_instance.get()
-        # Para teste de conexão, usamos o primeiro banco da lista, ou admin/master
-        raw_db = self.entry_db.get()
-        dbs = [d.strip() for d in raw_db.split(",") if d.strip()]
-        db = dbs[0] if dbs else ""
-        user = self.entry_user.get()
-        pwd = self.entry_pass.get()
-        if not pwd:
-            conn = self.config_mgr.current_config["connections"][self.active_conn_idx]
-            if conn.get("password"): pwd = self.config_mgr.security.decrypt_data(conn.get("password"))
-                
-        try:
-            if engine == "MongoDB":
-                from src.drivers.mongo import MongoBackupEngine
-                driver = MongoBackupEngine(
-                    host=host, port=port,
-                    username=user, encrypted_password=self.config_mgr.security.encrypt_data(pwd) if pwd else "",
-                    database=db or "admin", timeout=10
-                )
-            else:
-                from src.drivers.sql_server import SQLServerBackupEngine
-                driver = SQLServerBackupEngine(
-                    host=host, port=port, instance=instance,
-                    username=user, encrypted_password=self.config_mgr.security.encrypt_data(pwd) if pwd else "",
-                    database=db or "master", timeout=10
-                )
-            driver.password = pwd
-            driver.connect()
-            driver.disconnect()
-            return True, "OK"
-        except Exception as e: return False, str(e)
+        """Testa a conexão com timeout absoluto de 20s para evitar hang em drivers bloqueantes."""
+        import threading
+        
+        result_container = {"success": False, "msg": "Timeout de 20s excedido. O servidor não respondeu a tempo."}
+        
+        def _inner_test():
+            engine = self.entry_engine.get()
+            host = self.entry_host.get()
+            port = self.entry_port.get() or "1433"
+            instance = self.entry_instance.get()
+            # Para teste de conexão, usamos o primeiro banco da lista, ou admin/master
+            raw_db = self.entry_db.get("1.0", "end-1c").replace("\n", ",")
+            dbs = [d.strip() for d in raw_db.split(",") if d.strip()]
+            db = dbs[0] if dbs else ""
+            user = self.entry_user.get()
+            pwd = self.entry_pass.get()
+            if not pwd:
+                conn = self.config_mgr.current_config["connections"][self.active_conn_idx]
+                if conn.get("password"): pwd = self.config_mgr.security.decrypt_data(conn.get("password"))
+                    
+            try:
+                if engine == "MongoDB":
+                    from src.drivers.mongo import MongoBackupEngine
+                    driver = MongoBackupEngine(
+                        host=host, port=port,
+                        username=user, encrypted_password=self.config_mgr.security.encrypt_data(pwd) if pwd else "",
+                        database=db or "admin", timeout=10
+                    )
+                else:
+                    from src.drivers.sql_server import SQLServerBackupEngine
+                    driver = SQLServerBackupEngine(
+                        host=host, port=port, instance=instance,
+                        username=user, encrypted_password=self.config_mgr.security.encrypt_data(pwd) if pwd else "",
+                        database=db or "master", timeout=10
+                    )
+                driver.password = pwd
+                driver.connect()
+                driver.disconnect()
+                result_container["success"] = True
+                result_container["msg"] = "OK"
+            except Exception as e:
+                import traceback
+                result_container["success"] = False
+                result_container["msg"] = f"Motor: {engine} | Host: {host}:{port} | Erro: {type(e).__name__}: {str(e)}\n\nTraceback:\n{traceback.format_exc()}"
+        
+        worker = threading.Thread(target=_inner_test, daemon=True)
+        worker.start()
+        worker.join(timeout=20)
+        
+        if worker.is_alive():
+            # A thread travou — registrar diagnóstico rico
+            engine = self.entry_engine.get()
+            host = self.entry_host.get()
+            port = self.entry_port.get() or "?"
+            result_container["msg"] = (
+                f"TIMEOUT ABSOLUTO (20s): O driver '{engine}' travou ao tentar conectar em {host}:{port}. "
+                f"Possíveis causas: firewall bloqueando a porta, servidor fora do ar, "
+                f"handshake de autenticação pendente, ou versão do protocolo incompatível."
+            )
+        
+        return result_container["success"], result_container["msg"]
 
     def action_test_connection(self):
         self.btn_test.configure(text="Testando...", state="disabled")
         self.update()
-        success, msg = self._test_connection_logic()
-        self.btn_test.configure(text="⚡ Testar Conexão", state="normal")
-        if success: 
-            messagebox.showinfo("Sucesso", "Conexão com o banco efetuada!")
-            self.orchestrator.db_manager.log_event(self.entry_name.get() or "Novo Perfil", "SUCESSO", 0, "TESTE CONEXÃO", "Conexão de teste bem sucedida.")
-        else: 
-            messagebox.showerror("Falha", "Não foi possível conectar ao banco de dados. Verifique a aba de Atividades para detalhes técnicos.")
-            self.orchestrator.db_manager.log_event(self.entry_name.get() or "Novo Perfil", "FALHA CRÍTICA", 0, "TESTE CONEXÃO", msg)
-        self.update_logs_grid()
+        
+        def task():
+            success, msg = self._test_connection_logic()
+            def safe_update():
+                self.btn_test.configure(text="Testar Conexão", state="normal")
+                if success: 
+                    messagebox.showinfo("Sucesso", "Conexão com o banco efetuada!")
+                    self.orchestrator.db_manager.log_event(self.entry_name.get() or "Novo Perfil", "SUCESSO", 0, "TESTE CONEXÃO", "Conexão de teste bem sucedida.")
+                else: 
+                    messagebox.showerror("Falha", "Não foi possível conectar ao banco de dados. Verifique a aba de Atividades para detalhes técnicos.")
+                    self.orchestrator.db_manager.log_event(self.entry_name.get() or "Novo Perfil", "FALHA CRÍTICA", 0, "TESTE CONEXÃO", msg)
+                self.update_logs_grid()
+            self.after(0, safe_update)
+            
+        import threading
+        threading.Thread(target=task, daemon=True).start()
 
     def save_connections(self):
+        # Validação obrigatória de ao menos 1 Destino para backup
+        dests = self.dest_list.get_items()
+        if not dests:
+            messagebox.showerror("Destino Requerido", "Por favor, cadastre pelo menos 1 Destino de backup antes de salvar a conexão.")
+            return
+
         self.btn_save_conn.configure(text="Validando...", state="disabled")
         self.update()
-        success, msg = self._test_connection_logic()
-        self.btn_save_conn.configure(text="Salvar Perfil", state="normal")
-        if not success: 
-            messagebox.showerror("Validação Recusada", "As credenciais fornecidas não acessam o banco. A configuração NÃO foi salva. Detalhes em Atividades.")
-            self.orchestrator.db_manager.log_event(self.entry_name.get() or "Novo Perfil", "FALHA CRÍTICA", 0, "VALIDAÇÃO PERFIL", msg)
-            self.update_logs_grid()
-            return
-            
-        cfg = self.config_mgr.current_config
-        conn = cfg["connections"][self.active_conn_idx]
-        conn["name"] = self.entry_name.get()
-        conn["engine"] = self.entry_engine.get()
-        conn["host"] = self.entry_host.get()
-        conn["port"] = int(self.entry_port.get() or 1433)
-        conn["instance"] = self.entry_instance.get()
-        conn["database"] = self.entry_db.get()
-        conn["username"] = self.entry_user.get()
-        conn["destinations"] = self.dest_list.get_items()
-        conn["extras"] = self.extras_list.get_items()
         
-        pwd = self.entry_pass.get()
-        if pwd: conn["password"] = self.config_mgr.security.encrypt_data(pwd)
+        def task():
+            success, msg = self._test_connection_logic()
+            def safe_update():
+                self.btn_save_conn.configure(text="Salvar Perfil", state="normal")
+                if not success: 
+                    messagebox.showerror("Validação Recusada", "As credenciais fornecidas não acessam o banco. A configuração NÃO foi salva. Detalhes em Atividades.")
+                    self.orchestrator.db_manager.log_event(self.entry_name.get() or "Novo Perfil", "FALHA CRÍTICA", 0, "VALIDAÇÃO PERFIL", msg)
+                    self.update_logs_grid()
+                    return
+                    
+                cfg = self.config_mgr.current_config
+                conn = cfg["connections"][self.active_conn_idx]
+                conn["name"] = self.entry_name.get()
+                conn["engine"] = self.entry_engine.get()
+                conn["host"] = self.entry_host.get()
+                conn["port"] = int(self.entry_port.get() or 1433)
+                conn["instance"] = self.entry_instance.get()
+                conn["database"] = self.entry_db.get("1.0", "end-1c").replace("\n", ",").strip()
+                conn["username"] = self.entry_user.get()
+                conn["destinations"] = self.dest_list.get_items()
+                conn["extras"] = self.extras_list.get_items()
+                
+                pwd = self.entry_pass.get()
+                if pwd: conn["password"] = self.config_mgr.security.encrypt_data(pwd)
+                    
+                self.config_mgr.save_config(cfg)
+                self._refresh_conn_dropdown()
+                messagebox.showinfo("Blindagem Ativa", "Perfil validado e salvo!")
+            self.after(0, safe_update)
             
-        self.config_mgr.save_config(cfg)
-        self._refresh_conn_dropdown()
-        messagebox.showinfo("Blindagem Ativa", "Perfil validado e salvo!")
+        import threading
+        threading.Thread(target=task, daemon=True).start()
+            
+
 
     def save_gfs(self):
         try:
@@ -943,7 +1042,7 @@ class App(ctk.CTk):
         self.tray.update_state(state, message)
         def safe_ui_update():
             color = "#2ECC71" if state == "STANDBY" else "dodgerblue" if state == "PROGRESS" else "#E74C3C"
-            self.lbl_status.configure(text=f"[{state}]\n{message[:60]}...", text_color=color)
+            self.lbl_status.configure(text=f"[{state}] {message[:80]}", text_color=color)
             if state in ["STANDBY", "ERROR"]: self.update_logs_grid()
         self.after(0, safe_ui_update)
 
@@ -953,23 +1052,30 @@ class App(ctk.CTk):
         
         self.btn_run_main.configure(text="Testando Acesso...", state="disabled")
         self.update()
-        success, msg = self._test_connection_logic()
-        self.btn_run_main.configure(text="Executar Agora", state="normal")
         
-        if not success:
-            messagebox.showerror("Falha de Comunicação", f"O banco de dados '{conn.get('database')}' não está acessível e o backup foi abortado.\n\nVerifique as credenciais ou se o servidor está online.")
-            return
+        def task():
+            success, msg = self._test_connection_logic()
+            def safe_update():
+                self.btn_run_main.configure(text="Executar Agora", state="normal")
+                if not success:
+                    messagebox.showerror("Falha de Comunicação", f"O banco de dados '{conn.get('database')}' não está acessível e o backup foi abortado.\n\nVerifique as credenciais ou se o servidor está online.")
+                    return
+                self.orchestrator.execute_backup_batch([conn], is_manual=True)
+            self.after(0, safe_update)
             
-        self.orchestrator.execute_backup_batch([conn], is_manual=True)
+        import threading
+        threading.Thread(target=task, daemon=True).start()
 
     def action_restore_backup(self):
         conn = self._get_active_conn()
         if not conn: return
         
         conn_name = conn.get("name", "Desconhecido")
-        db_name = conn.get("database", "Desconhecido")
+        raw_db = conn.get("database", "Desconhecido")
+        dbs = [d.strip() for d in raw_db.split(",") if d.strip()]
+        dbs_str = ", ".join(dbs)
         
-        dialog = ctk.CTkInputDialog(text=f"ALERTA VERMELHO: O Restore irá substituir TODOS OS DADOS atuais do banco de dados '{db_name}'.\n\nPara confirmar a restauração neste destino,\ndigite o nome exato do perfil de conexão:\n\n'{conn_name}'", title="Validação de Segurança - RESTORE")
+        dialog = ctk.CTkInputDialog(text=f"ALERTA VERMELHO: O Restore irá substituir TODOS OS DADOS atuais dos bancos vinculados ao perfil:\n{dbs_str}\n\nPara confirmar a restauração nestes destinos,\ndigite o nome exato do perfil de conexão:\n\n'{conn_name}'", title="Validação de Segurança - RESTORE")
         user_input = dialog.get_input()
         
         if user_input != conn_name:
@@ -977,7 +1083,7 @@ class App(ctk.CTk):
                 messagebox.showerror("Acesso Negado", "Nome do perfil incorreto. Operação de Restore abortada.")
             return
             
-        file_path = filedialog.askopenfilename(filetypes=[("Poneglyph Package", "*.pgb"), ("Arquivos Bak", "*.bak")], title="Selecione o pacote para Restauração")
+        file_path = filedialog.askopenfilename(filetypes=[("Poneglyph Package", "*.pgb"), ("Arquivos Bak", "*.bak")], title=f"Selecione o pacote para {conn_name}")
         if file_path:
             self.orchestrator.execute_restore_batch(conn, file_path)
 

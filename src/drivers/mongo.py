@@ -29,9 +29,24 @@ class MongoBackupEngine(BaseBackupEngine):
             pwd = quote_plus(self.password)
             uri = f"mongodb://{user}:{pwd}@{self.host}:{self.port}/"
             
-        self.client = pymongo.MongoClient(uri, serverSelectionTimeoutMS=5000)
+        # Timeouts agressivos para handshake/discovery, sem socketTimeoutMS global
+        # (socketTimeoutMS mata operações legítimas longas como validate em bancos grandes)
+        self.client = pymongo.MongoClient(
+            uri,
+            serverSelectionTimeoutMS=10000,
+            connectTimeoutMS=10000
+        )
         # Forçar conexão para validar se está online e descobrir versão
-        info = self.client.server_info()
+        try:
+            info = self.client.server_info()
+        except Exception as conn_err:
+            self.client.close()
+            self.client = None
+            raise Exception(
+                f"MongoDB inacessível em {self.host}:{self.port}. "
+                f"Tipo do erro: {type(conn_err).__name__}. "
+                f"Detalhe: {str(conn_err)}"
+            )
         version_str = info.get("version", "4.0")
         major_version = int(version_str.split(".")[0]) if "." in version_str else 4
         
@@ -46,20 +61,33 @@ class MongoBackupEngine(BaseBackupEngine):
             raise Exception("Motor MongoDB não conectado.")
             
         db = self.client[self.database]
+        warnings = []
         try:
-            # Em MongoDB, podemos rodar validate em todas as coleções,
-            # mas dbStats garante que o banco está são e respondendo.
-            stats = db.command("dbStats")
+            # dbStats é leve e garante que o banco está respondendo
+            stats = db.command("dbStats", maxTimeMS=30000)
             if stats.get("ok") != 1.0:
                 raise Exception("A integridade do banco MongoDB relatou falha no dbStats.")
                 
-            # Verifica integridade das collections principais (apenas um check básico)
+            # Validate por coleção com timeout individual e degradação graciosa
             collections = db.list_collection_names()
             for coll in collections:
-                res = db.command("validate", coll)
-                if not res.get("valid"):
-                    raise Exception(f"Coleção {coll} está corrompida no MongoDB!")
+                try:
+                    res = db.command("validate", coll, maxTimeMS=60000)
+                    if not res.get("valid"):
+                        raise Exception(f"Coleção {coll} está corrompida no MongoDB!")
+                except pymongo.errors.ExecutionTimeout:
+                    warnings.append(coll)
+                except pymongo.errors.NetworkTimeout:
+                    warnings.append(coll)
+                    
+            if warnings:
+                import logging
+                logging.warning(f"[MongoDB] Validate excedeu timeout em {len(warnings)} coleção(ões): {', '.join(warnings)}. O backup prosseguirá normalmente.")
             return True
+        except pymongo.errors.ExecutionTimeout as te:
+            raise Exception(f"Validação de Integridade MongoDB excedeu o tempo limite no dbStats: {te}")
+        except pymongo.errors.NetworkTimeout as nte:
+            raise Exception(f"Validação de Integridade MongoDB perdeu conexão com o servidor: {nte}")
         except Exception as e:
             raise Exception(f"Validação de Integridade MongoDB Falhou: {e}")
 
