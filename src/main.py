@@ -5,6 +5,26 @@ import logging
 from src.ui.app import App
 from src.core.startup import StartupManager
 
+# Controle de Instância Única via Mutex do SO
+_app_mutex = None
+
+def check_single_instance():
+    global _app_mutex
+    mutex_name = "Local\\PoneglyphBackupUniqueInstanceMutex"
+    try:
+        _app_mutex = ctypes.windll.kernel32.CreateMutexW(None, True, mutex_name)
+        last_error = ctypes.windll.kernel32.GetLastError()
+        if last_error == 183:  # ERROR_ALREADY_EXISTS
+            ctypes.windll.user32.MessageBoxW(
+                0,
+                "O Poneglyph Backup já está em execução no sistema.\n\nVerifique a barra de tarefas ou a bandeja do sistema (perto do relógio).",
+                "Poneglyph Backup",
+                0x40 | 0x0  # MB_OK | MB_ICONINFORMATION
+            )
+            sys.exit(0)
+    except Exception as e:
+        logging.warning(f"Não foi possível validar instância única: {e}")
+
 def is_admin():
     """Valida se o processo atual possui token administrativo (UAC) atrelado no Windows."""
     try:
@@ -15,6 +35,9 @@ def is_admin():
 def main():
     # Setup Log Formatters
     logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
+    
+    # 0. Validação de Instância Única (Previnir múltiplas janelas)
+    check_single_instance()
     
     # 1. Validação de Privilégio UAC Obrigatória (Security First)
     if not is_admin():
