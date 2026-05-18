@@ -63,7 +63,7 @@ Abaixo estão enumeradas as frentes de trabalho para a construção sistêmica s
 - [x] **9.6 Testes de manifesto e detecção de motor:** Adicionar cobertura automatizada para manifesto PGB e identificação de archive MongoDB.
 
 ## Fase 10: Otimização de Compressão
-- [ ] **10.1 Perfis ZSTD configuráveis:** Expor perfis de compressão (`Rápido`, `Balanceado`, `Arquivo`) mantendo o nível balanceado como padrão seguro.
+- [ ] **10.1 Perfis ZSTD configuráveis:** Expor perfis de compressão (`Rápido`, `Balanceado`, `Otimizado`, `Ultra-Otimizado`) mantendo o nível balanceado como padrão seguro.
 - [ ] **10.2 Benchmark de pacotes reais:** Medir tamanho final, tempo de compressão e tempo de restore em dumps SQL Server e MongoDB representativos antes de elevar o nível padrão.
 - [ ] **10.3 Política por tipo de agenda:** Permitir compressão mais agressiva em rotinas mensais ou externas sem impactar backups horários.
 - [ ] **10.4 Compressão nativa SQL Server opcional:** Avaliar `BACKUP DATABASE ... WITH COMPRESSION` como opção configurável para reduzir o `.bak` antes do envelope `.pgb`.

@@ -28,7 +28,7 @@ class DatabaseManager:
         return str(base_path / "poneglyph_audit.db")
 
     def _initialize_db(self):
-        """Provisiona a tabela estrutural de metadados do Painel do Capitão."""
+        """Provisiona a tabela estrutural de metadados do Painel."""
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         cursor.execute('''

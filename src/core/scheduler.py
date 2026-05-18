@@ -61,6 +61,53 @@ class RetentionEngine:
                 logging.info(f"[Retention] {b['filename']} excluído.")
             except Exception as e: logging.error(e)
 
+    def apply_file_retention(self, destination_path: str, profile_name: str, config: dict):
+        if not os.path.exists(destination_path): return
+        
+        try:
+            from src.drivers.file_backup import FileBackupEngine
+            engine = FileBackupEngine()
+            
+            # Descobre todas as cadeias de backup
+            chains = engine.discover_restore_points(destination_path)
+            if not chains: return
+            
+            # Filtra apenas as cadeias deste perfil
+            profile_chains = {}
+            for chain_id, pkgs in chains.items():
+                if not pkgs: continue
+                first_pkg = pkgs[0]
+                filename = first_pkg["filename"]
+                if filename.startswith(f"poneglyph_files_{profile_name}_"):
+                    profile_chains[chain_id] = pkgs
+                    
+            if not profile_chains: return
+            
+            # Ordena as cadeias pelo timestamp do backup FULL fundador (mais recente primeiro)
+            sorted_chains = list(profile_chains.values())
+            sorted_chains.sort(key=lambda c: c[0]["timestamp"], reverse=True)
+            
+            full_limit = config.get("retention_full_qty", 5)
+            
+            to_delete_paths = []
+            if len(sorted_chains) > full_limit:
+                discarded_chains = sorted_chains[full_limit:]
+                for chain in discarded_chains:
+                    for pkg in chain:
+                        to_delete_paths.append(pkg["package_path"])
+                        
+            # Executa a remoção física dos arquivos descartados
+            for filepath in to_delete_paths:
+                try:
+                    os.chmod(filepath, 0o777)
+                    os.remove(filepath)
+                    logging.info(f"[FileRetention] Arquivo expirado excluído: {os.path.basename(filepath)}")
+                except Exception as e:
+                    logging.error(f"[FileRetention] Erro ao excluir {filepath}: {e}")
+                    
+        except Exception as e:
+            logging.error(f"[FileRetention] Erro na rotina de expurgo de arquivos: {e}")
+
 
 class ScheduleDaemon:
     def __init__(self, orchestrator, config_mgr):
@@ -81,12 +128,70 @@ class ScheduleDaemon:
                 current_time = now.strftime("%H:%M")
 
                 if current_time != self.last_run_minute:
-                    # Avalia TODAS as conexões ativas para ver se alguma cruza com o horário atual
-                    conns_to_run = [c for c in connections if current_time in c.get("schedules", [])]
+                    self.last_run_minute = current_time
+                    
+                    # 1. Bancos de Dados (Agendamentos lógicos) - apenas se habilitado
+                    conns_to_run = [c for c in connections if current_time in c.get("schedules", []) and c.get("db_backup_enabled", True)]
                     if conns_to_run:
-                        logging.info(f"Horário atingido ({current_time}). Agregação acionou {len(conns_to_run)} conexões.")
-                        self.last_run_minute = current_time
+                        logging.info(f"Horário atingido ({current_time}). Agregação acionou {len(conns_to_run)} conexões de Banco de Dados.")
                         self.orchestrator.execute_backup_batch(conns_to_run, is_manual=False)
+                        
+                    # 2. Arquivos Físicos (Agendamentos de arquivos) - apenas se habilitado
+                    for conn in connections:
+                        file_cfg = conn.get("file_backup", {})
+                        if not file_cfg.get("enabled", True):
+                            continue
+                            
+                        conn_dests = file_cfg.get("destinations", [])
+                        sources = file_cfg.get("sources", [])
+                        if not sources or not conn_dests:
+                            continue
+                            
+                        profile_name = conn.get("name", "arquivos")
+                        zstd_level = file_cfg.get("compression_level", 15)
+                        
+                        # Obtém cronograma Full e Incremental
+                        # full_schedules é um dicionário: {"Monday": "HH:MM", ...}
+                        full_scheds = file_cfg.get("full_schedules", {})
+                        inc_scheds = file_cfg.get("incremental_schedules", [])
+                        
+                        today_en = now.strftime("%A")
+                        
+                        # Mapeamento robusto de dias da semana em português/inglês para garantir compatibilidade
+                        day_map = {
+                            "segunda-feira": "Monday", "segunda": "Monday", "monday": "Monday",
+                            "terça-feira": "Tuesday", "terça": "Tuesday", "tuesday": "Tuesday",
+                            "quarta-feira": "Wednesday", "quarta": "Wednesday", "wednesday": "Wednesday",
+                            "quinta-feira": "Thursday", "quinta": "Thursday", "thursday": "Thursday",
+                            "sexta-feira": "Friday", "sexta": "Friday", "friday": "Friday",
+                            "sábado": "Saturday", "saturday": "Saturday",
+                            "domingo": "Sunday", "sunday": "Sunday"
+                        }
+                        
+                        # Traduz a chave do agendamento configurado
+                        today_full_time = None
+                        for day_key, time_val in full_scheds.items():
+                            if day_map.get(day_key.strip().lower()) == today_en:
+                                today_full_time = time_val
+                                break
+                        
+                        # Decisão inteligente de execução (Sem colisões, prioridade absoluta para FULL)
+                        should_run_full = (today_full_time == current_time)
+                        should_run_inc = (current_time in inc_scheds) and (today_full_time != current_time)
+                        
+                        if should_run_full or should_run_inc:
+                            backup_type = "full" if should_run_full else "incremental"
+                            logging.info(f"Horário atingido ({current_time}). Agendamento de Arquivos acionou Perfil '{profile_name}' ({backup_type.upper()}).")
+                            
+                            self.orchestrator.execute_file_backup(
+                                sources=sources,
+                                destinations=conn_dests,
+                                backup_type=backup_type,
+                                profile_name=profile_name,
+                                compression_level=zstd_level,
+                                retention_config=file_cfg,
+                                is_manual=False
+                            )
                         
             except Exception as e:
                 logging.error(f"Falha TimeDaemon: {e}")

@@ -17,7 +17,7 @@ Utilizando a API Win32 nativa (`win32security`), o aplicativo modifica dinamicam
 Em total conformidade com as diretrizes da **LGPD**, nenhuma credencial de banco de dados ou string de conexão é salva em arquivos de configuração locais abertos. O sistema gera uma chave simétrica de alta segurança através da biblioteca `cryptography` (Fernet) e a armazena no escopo protegido **`HKEY_LOCAL_MACHINE` (HKLM)** do Registro do Windows. As senhas são descriptografadas estritamente em memória durante o runtime.
 
 ### 3. Auditoria Imutável (SQLite Cifrado)
-O histórico de logs exposto no *Painel do Capitão* é gerenciado por um banco de dados local **SQLite**. Para evitar que invasores manipulem os registros de auditoria ou exponham nomes de tabelas/bancos, todas as mensagens de erro e metadados confidenciais sofrem criptografia simétrica antes de serem inseridos via instrução SQL `INSERT`.
+O histórico de logs exposto no *Painel* é gerenciado por um banco de dados local **SQLite**. Para evitar que invasores manipulem os registros de auditoria ou exponham nomes de tabelas/bancos, todas as mensagens de erro e metadados confidenciais sofrem criptografia simétrica antes de serem inseridos via instrução SQL `INSERT`.
 
 ### 4. Integridade em Primeiro Lugar (Anti-Dumps Corruptos)
 O motor de backup executa obrigatoriamente a varredura estrutural completa através da query `DBCC CHECKDB WITH NO_INFOMSGS, ALL_ERRORMSGS` antes de iniciar a extração. Se qualquer corrupção lógica ou física for detectada nas páginas do SQL Server, o processo é abortado imediatamente para preservar os históricos de backups anteriores intactos.

@@ -60,7 +60,7 @@ class TrayManager:
     def setup_tray(self):
         """Injeta a entidade de background."""
         menu = pystray.Menu(
-            pystray.MenuItem("Abrir Painel do Capitão", self.show_window, default=True),
+            pystray.MenuItem("Abrir Painel", self.show_window, default=True),
             pystray.MenuItem("Desativar Proteção (Sair)", self.exit_app)
         )
         self.icon = pystray.Icon("Poneglyph", self.img_standby, "Poneglyph Backup (Aguardando Comando)", menu=menu)

@@ -10,17 +10,20 @@ from src.config import ConfigManager
 from datetime import datetime
 
 class DynamicListFrame(ctk.CTkFrame):
-    def __init__(self, master, title, items, add_text="+ Adicionar", is_path=False, title_font=None, **kwargs):
+    def __init__(self, master, title, items, add_text="+ Adicionar", is_path=False, title_font=None, list_height=70, expand_list=False, **kwargs):
         super().__init__(master, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=8, border_width=1, border_color=("#E5E7EB", "#374151"), **kwargs)
         self.is_path = is_path
         header = ctk.CTkFrame(self, fg_color="transparent")
-        header.pack(fill="x", padx=15, pady=(15, 5))
+        header.pack(fill="x", padx=15, pady=(8, 2))
         if title_font is None: title_font = ctk.CTkFont(size=14, weight="bold")
         ctk.CTkLabel(header, text=title, font=title_font, text_color=("#111827", "#F9FAFB")).pack(side="left")
         ctk.CTkButton(header, text=add_text, width=80, fg_color="transparent", text_color=("#3B82F6", "#60A5FA"), border_width=1, border_color=("#3B82F6", "#60A5FA"), hover_color=("#EFF6FF", "#1E3A8A"), command=self.add_item).pack(side="right")
         
-        self.list_frame = ctk.CTkScrollableFrame(self, height=70, fg_color="transparent")
-        self.list_frame.pack(fill="both", expand=True, padx=10, pady=10)
+        self.list_frame = ctk.CTkScrollableFrame(self, height=list_height, fg_color="transparent")
+        if expand_list:
+            self.list_frame.pack(fill="both", expand=True, padx=10, pady=(0, 8))
+        else:
+            self.list_frame.pack(fill="x", padx=10, pady=(0, 8))
         self.row_widgets = []
         self.set_items(items)
 
@@ -178,10 +181,10 @@ class App(ctk.CTk):
         self.logo_label = ctk.CTkLabel(logo_bg, text="", image=self._load_icon("logomarca.png", (220, 150)))
         self.logo_label.pack(pady=10)
         
-        self.btn_backup = self._create_nav_button("  BACKUP", "backup", "backup.png")
-        self.btn_settings = self._create_nav_button("  CONEXÃO", "settings", "connection.png")
-        self.btn_automation = self._create_nav_button("  AUTOMAÇÃO", "automation", "automation.png")
-        self.btn_activity = self._create_nav_button("  ATIVIDADES", "activity", "activity.png")
+        self.btn_backup = self._create_nav_button("  DASHBOARD", "backup", "backup.png")
+        self.btn_settings = self._create_nav_button("  BANCO DE DADOS", "settings", "connection.png")
+        self.btn_file_backup = self._create_nav_button("  ARQUIVOS", "file_backup", "arquivos.png")
+        self.btn_activity = self._create_nav_button("  ATIVIDADES", "activity", "activity.png")        
         self.btn_config = self._create_nav_button("  CONFIGURAÇÕES", "config", "config.png")
         
         # Theme Toggle no rodapé do Sidebar
@@ -196,7 +199,7 @@ class App(ctk.CTk):
         btn_github = ctk.CTkButton(version_frame, text=" GitHub", image=self._load_icon("github.png", (16,16)), fg_color="transparent", text_color="#9CA3AF", hover_color="#09346E", font=ctk.CTkFont(size=12), width=100, command=lambda: os.system("start https://github.com/MarcosOtilio/Poneglyph-Backup"))
         btn_github.pack(pady=5)
         
-        ctk.CTkLabel(version_frame, text="Versão 1.2.0 (Enterprise)", font=ctk.CTkFont(size=10), text_color="#6B7280").pack()
+        ctk.CTkLabel(version_frame, text="Versão 2.1.0 (Enterprise)", font=ctk.CTkFont(size=10), text_color="#6B7280").pack()
         
         # 2. Main Content Area
         self.main_container = ctk.CTkFrame(self, fg_color=("#F2F4F7", "#1E1E1E"), corner_radius=0)
@@ -243,20 +246,20 @@ class App(ctk.CTk):
         self.views = {}
         self.view_backup = ctk.CTkFrame(self.views_container, fg_color="transparent")
         self.view_settings = ctk.CTkFrame(self.views_container, fg_color="transparent")
-        self.view_automation = ctk.CTkFrame(self.views_container, fg_color="transparent")
         self.view_activity = ctk.CTkFrame(self.views_container, fg_color="transparent")
+        self.view_file_backup = ctk.CTkFrame(self.views_container, fg_color="transparent")
         self.view_config = ctk.CTkFrame(self.views_container, fg_color="transparent")
         
         self.views["backup"] = self.view_backup
         self.views["settings"] = self.view_settings
-        self.views["automation"] = self.view_automation
         self.views["activity"] = self.view_activity
+        self.views["file_backup"] = self.view_file_backup
         self.views["config"] = self.view_config
         
         self._build_view_backup()
         self._build_view_settings()
-        self._build_view_automation()
         self._build_view_activity()
+        self._build_view_file_backup()
         self._build_view_config()
         
         self._refresh_conn_dropdown()
@@ -269,7 +272,13 @@ class App(ctk.CTk):
     def switch_view(self, view_id):
         for vid, frame in self.views.items(): frame.pack_forget()
         self.views[view_id].pack(fill="both", expand=True)
-        buttons = {"backup": self.btn_backup, "settings": self.btn_settings, "automation": self.btn_automation, "activity": self.btn_activity, "config": self.btn_config}
+        buttons = {
+            "backup": self.btn_backup,
+            "settings": self.btn_settings,
+            "file_backup": self.btn_file_backup,
+            "activity": self.btn_activity,
+            "config": self.btn_config
+        }
         for vid, btn in buttons.items():
             if vid == view_id: btn.configure(fg_color="#09346E", text_color="#FFFFFF")
             else: btn.configure(fg_color="transparent", text_color="#899AA8")
@@ -310,12 +319,6 @@ class App(ctk.CTk):
         
         self.lbl_next_run = ctk.CTkLabel(footer, text="Next backup: Not scheduled", font=ctk.CTkFont(size=14), text_color=("#6B7280", "#9CA3AF"))
         self.lbl_next_run.pack(side="left", padx=10)
-        
-        self.btn_run_main = ctk.CTkButton(footer, text="Executar Agora", fg_color="transparent", text_color=("#3B82F6", "#60A5FA"), border_color=("#3B82F6", "#60A5FA"), border_width=2, hover_color=("#EFF6FF", "#1E3A8A"), font=ctk.CTkFont(size=14, weight="bold"), height=40, command=self.action_manual_backup)
-        self.btn_run_main.pack(side="right", padx=10)
-        
-        self.btn_restore = ctk.CTkButton(footer, text="Restaurar", fg_color="transparent", text_color=("#F59E0B", "#FCD34D"), border_color=("#F59E0B", "#FCD34D"), border_width=2, hover_color=("#FEF3C7", "#78350F"), font=ctk.CTkFont(size=14, weight="bold"), height=40, command=self.action_restore_backup)
-        self.btn_restore.pack(side="right", padx=10)
 
         # Card de Status Global no topo da aba Backup
         status_card = ctk.CTkFrame(self.view_backup, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=8, border_width=1, border_color=("#E5E7EB", "#374151"))
@@ -329,23 +332,37 @@ class App(ctk.CTk):
         action_bar.pack(side="bottom", fill="x", pady=20)
         
         self.btn_test = ctk.CTkButton(action_bar, text="Testar Conexão", image=self._load_icon("test.png", (20,20)), compound="left", font=ctk.CTkFont(size=14, weight="bold"), fg_color="transparent", text_color=("#F59E0B", "#FCD34D"), border_color=("#F59E0B", "#FCD34D"), border_width=2, hover_color=("#FEF3C7", "#78350F"), command=self.action_test_connection, height=40)
-        self.btn_test.pack(side="left")
+        self.btn_test.pack(side="left", padx=(0, 10))
+        
+        self.btn_gfs_manual = ctk.CTkButton(action_bar, text="Forçar Expurgo", image=self._load_icon("force.png", (20,20)), compound="left", font=ctk.CTkFont(size=14, weight="bold"), fg_color="transparent", text_color=("#E67E22", "#F39C12"), border_color=("#E67E22", "#F39C12"), border_width=2, hover_color=("#FEF3C7", "#78350F"), command=self.action_manual_gfs, height=40)
+        self.btn_gfs_manual.pack(side="left")
+        
         self.btn_save_conn = ctk.CTkButton(action_bar, text="Salvar Configuração", fg_color=("#3B82F6", "#3B82F6"), hover_color=("#2563EB", "#2563EB"), text_color="white", command=self.save_connections, height=40)
-        self.btn_save_conn.pack(side="right")
+        self.btn_save_conn.pack(side="right", padx=(10, 0))
+        
+        self.btn_run_main = ctk.CTkButton(action_bar, text="Executar Agora", fg_color="transparent", text_color=("#2ECC71", "#2ECC71"), border_color=("#2ECC71", "#2ECC71"), border_width=2, hover_color=("#E8F8F5", "#1E3D30"), font=ctk.CTkFont(size=14, weight="bold"), height=40, command=self.action_manual_backup)
+        self.btn_run_main.pack(side="right", padx=(10, 0))
+        
+        self.btn_restore = ctk.CTkButton(action_bar, text="Restaurar", fg_color="transparent", text_color=("#F59E0B", "#FCD34D"), border_color=("#F59E0B", "#FCD34D"), border_width=2, hover_color=("#FEF3C7", "#78350F"), font=ctk.CTkFont(size=14, weight="bold"), height=40, command=self.action_restore_backup)
+        self.btn_restore.pack(side="right")
         
         card = ctk.CTkScrollableFrame(self.view_settings, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
         card.pack(side="top", fill="both", expand=True, pady=(0, 10))
         
         main_grid = ctk.CTkFrame(card, fg_color="transparent")
         main_grid.pack(fill="both", expand=True, padx=20, pady=20)
-        main_grid.grid_columnconfigure(0, weight=1)
-        main_grid.grid_columnconfigure(1, weight=1)
+        main_grid.grid_columnconfigure(0, weight=1, uniform="settings_cols")
+        main_grid.grid_columnconfigure(1, weight=1, uniform="settings_cols")
         
         col1 = ctk.CTkFrame(main_grid, fg_color="transparent")
-        col1.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
+        col1.grid(row=0, column=0, sticky="nsew", padx=(0, 15))
         
         col2 = ctk.CTkFrame(main_grid, fg_color="transparent")
-        col2.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
+        col2.grid(row=0, column=1, sticky="nsew", padx=(15, 0))
+        
+        # COL1: CREDENCIAIS E DESTINOS
+        self.switch_db_backup_enabled = ctk.CTkSwitch(col1, text="Habilitar Backup de Banco de Dados", progress_color="#2ECC71", font=ctk.CTkFont(size=14, weight="bold"))
+        self.switch_db_backup_enabled.pack(anchor="w", pady=(0, 15))
         
         self.lbl_credentials_title = ctk.CTkLabel(col1, text="Credenciais de Acesso", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB"))
         self.lbl_credentials_title.pack(anchor="w", pady=(0, 10))
@@ -355,103 +372,57 @@ class App(ctk.CTk):
         
         def make_label(r, c, txt): 
             lbl = ctk.CTkLabel(grid, text=txt, text_color=("#4B5563", "#9CA3AF"))
-            lbl.grid(row=r, column=c, sticky="e", padx=10, pady=8)
+            lbl.grid(row=r, column=c, sticky="e", padx=10, pady=6)
             return lbl
             
         make_label(0, 0, "Motor:")
-        self.entry_engine = ctk.CTkOptionMenu(grid, width=250, fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"), button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280"), values=["SQL Server", "MongoDB"], command=self._on_engine_change)
-        self.entry_engine.grid(row=0, column=1, sticky="w", pady=8, padx=(0, 10))
+        self.entry_engine = ctk.CTkOptionMenu(grid, width=220, fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"), button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280"), values=["SQL Server", "MongoDB"], command=self._on_engine_change)
+        self.entry_engine.grid(row=0, column=1, sticky="w", pady=6, padx=(0, 10))
         
         make_label(1, 0, "Perfil:")
-        self.entry_name = ctk.CTkEntry(grid, width=250, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_name.grid(row=1, column=1, sticky="w", pady=8, padx=(0, 10))
+        self.entry_name = ctk.CTkEntry(grid, width=220, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_name.grid(row=1, column=1, sticky="w", pady=6, padx=(0, 10))
         
         make_label(2, 0, "Host/IP:")
-        self.entry_host = ctk.CTkEntry(grid, width=250, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_host.grid(row=2, column=1, sticky="w", pady=8, padx=(0, 10))
+        self.entry_host = ctk.CTkEntry(grid, width=220, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_host.grid(row=2, column=1, sticky="w", pady=6, padx=(0, 10))
         
         make_label(3, 0, "Porta:")
         self.entry_port = ctk.CTkEntry(grid, width=100, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_port.grid(row=3, column=1, sticky="w", pady=8)
+        self.entry_port.grid(row=3, column=1, sticky="w", pady=6)
         
         make_label(4, 0, "Usuário:")
-        self.entry_user = ctk.CTkEntry(grid, width=250, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_user.grid(row=4, column=1, sticky="w", pady=8, padx=(0, 10))
+        self.entry_user = ctk.CTkEntry(grid, width=220, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_user.grid(row=4, column=1, sticky="w", pady=6, padx=(0, 10))
         
         make_label(5, 0, "Senha:")
         frame_pwd = ctk.CTkFrame(grid, fg_color="transparent")
-        frame_pwd.grid(row=5, column=1, sticky="w", pady=8)
-        self.entry_pass = ctk.CTkEntry(frame_pwd, width=210, show="*", placeholder_text="*******", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        frame_pwd.grid(row=5, column=1, sticky="w", pady=6)
+        self.entry_pass = ctk.CTkEntry(frame_pwd, width=180, show="*", placeholder_text="*******", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
         self.entry_pass.pack(side="left")
         self.btn_eye = ctk.CTkButton(frame_pwd, text="", image=self._load_icon("eye.png", (16,16)), width=35, fg_color=("#E5E7EB", "#4B5563"), text_color=("#111827", "#F9FAFB"), hover_color=("#D1D5DB", "#6B7280"), command=self._toggle_pwd)
         self.btn_eye.pack(side="left", padx=(5, 0))
         
         self.lbl_instance = make_label(6, 0, "Instância:")
-        self.entry_instance = ctk.CTkEntry(grid, width=250, placeholder_text="Opcional", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
-        self.entry_instance.grid(row=6, column=1, sticky="w", pady=8)
+        self.entry_instance = ctk.CTkEntry(grid, width=220, placeholder_text="Opcional", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        self.entry_instance.grid(row=6, column=1, sticky="w", pady=6)
         
         make_label(7, 0, "Bancos:")
         db_frame = ctk.CTkFrame(grid, fg_color="transparent")
-        db_frame.grid(row=7, column=1, sticky="w", pady=8, padx=(0, 10))
-        self.entry_db = ctk.CTkTextbox(db_frame, width=210, height=60, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        db_frame.grid(row=7, column=1, sticky="w", pady=6, padx=(0, 10))
+        self.entry_db = ctk.CTkTextbox(db_frame, width=180, height=60, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
         self.entry_db.insert("1.0", "Opcional")
         self.entry_db.pack(side="left")
         self.btn_fetch_dbs = ctk.CTkButton(db_frame, text="", image=self._load_icon("automation.png", (16,16)), width=35, fg_color=("#E5E7EB", "#4B5563"), text_color=("#111827", "#F9FAFB"), hover_color=("#D1D5DB", "#6B7280"), command=self.action_fetch_databases)
         self.btn_fetch_dbs.pack(side="left", padx=(5, 0))
         
-        self.dest_list = DynamicListFrame(col2, "Destinos do Backup", [], add_text="+ Local", is_path='dir', title_font=ctk.CTkFont(size=14, weight="bold"))
-        self.dest_list.pack(fill="both", expand=True)
-        
-        self.extras_list = DynamicListFrame(col2, "Arquivos Extras (.pgb)", [], add_text="+ Adicionar", is_path='any', title_font=ctk.CTkFont(size=14, weight="bold"))
-        self.extras_list.pack(fill="both", expand=True, pady=(15, 0))
-        
-    def _on_engine_change(self, choice):
-        current_port = self.entry_port.get().strip()
-        if choice == "MongoDB":
-            if not current_port or current_port == "1433":
-                self.entry_port.delete(0, 'end')
-                self.entry_port.insert(0, "27017")
-            self.entry_instance.grid_remove()
-            self.lbl_instance.grid_remove()
-        else:
-            if not current_port or current_port == "27017":
-                self.entry_port.delete(0, 'end')
-                self.entry_port.insert(0, "1433")
-            self.lbl_instance.grid()
-            self.entry_instance.grid()
+        self.db_dest_list = DynamicListFrame(col1, "Diretorio de Backup", [], add_text="+ Adicionar", is_path='dir', title_font=ctk.CTkFont(size=14, weight="bold"), list_height=30, expand_list=True)
+        self.db_dest_list.pack(fill="both", expand=True, pady=(15, 0))
 
-    def _toggle_pwd(self):
-        if self.entry_pass.cget("show") == "*":
-            self.entry_pass.configure(show=""); self.btn_eye.configure(image=self._load_icon("eye_off.png", (16,16))) 
-        else:
-            self.entry_pass.configure(show="*"); self.btn_eye.configure(image=self._load_icon("eye.png", (16,16))) 
-
-    def _build_view_automation(self):
-        action_bar = ctk.CTkFrame(self.view_automation, fg_color="transparent")
-        action_bar.pack(side="bottom", fill="x", pady=20)
+        # COL2: AUTOMAÇÃO, RETENÇÃO E AGENDAMENTOS
+        ctk.CTkLabel(col2, text="Retenção de backups (Limpeza)", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(0, 5))
         
-        self.btn_save_gfs = ctk.CTkButton(action_bar, text="Salvar Automação", fg_color=("#3B82F6", "#3B82F6"), hover_color=("#2563EB", "#2563EB"), text_color="white", command=self.save_gfs, height=40)
-        self.btn_save_gfs.pack(side="right")
-        self.btn_gfs_manual = ctk.CTkButton(action_bar, text="Forçar Expurgo", image=self._load_icon("force.png", (20,20)), compound="left", font=ctk.CTkFont(size=14, weight="bold"), fg_color="transparent", text_color=("#E67E22", "#F39C12"), border_color=("#E67E22", "#F39C12"), border_width=2, hover_color=("#FEF3C7", "#78350F"), command=self.action_manual_gfs, height=40)
-        self.btn_gfs_manual.pack(side="left")
-
-        card = ctk.CTkScrollableFrame(self.view_automation, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
-        card.pack(side="top", fill="both", expand=True, pady=(0, 10))
-        
-        main_grid = ctk.CTkFrame(card, fg_color="transparent")
-        main_grid.pack(fill="both", expand=True, padx=20, pady=20)
-        main_grid.grid_columnconfigure(0, weight=1)
-        main_grid.grid_columnconfigure(1, weight=1)
-        
-        col1 = ctk.CTkFrame(main_grid, fg_color="transparent")
-        col1.grid(row=0, column=0, sticky="nsew", padx=(0, 10))
-        
-        col2 = ctk.CTkFrame(main_grid, fg_color="transparent")
-        col2.grid(row=0, column=1, sticky="nsew", padx=(10, 0))
-        
-        ctk.CTkLabel(col1, text="Retenção e Expurgo (Limpeza)", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(0, 5))
-        
-        self.container_retention = ctk.CTkFrame(col1, fg_color="transparent")
+        self.container_retention = ctk.CTkFrame(col2, fg_color="transparent")
         self.container_retention.pack(fill="x", padx=0, pady=0)
         
         self.retention_mode = ctk.CTkOptionMenu(self.container_retention, values=["Quantidade", "Dias", "GFS"], command=self._on_retention_mode_change, width=200, fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"), button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280"))
@@ -481,7 +452,7 @@ class App(ctk.CTk):
         self.entry_monthly = ctk.CTkEntry(self.frame_gfs, width=60, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
         self.entry_monthly.grid(row=3, column=1)
         
-        ctk.CTkLabel(col2, text="Cronograma Automático", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(0, 5))
+        ctk.CTkLabel(col2, text="Cronograma de backup Automático", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(15, 5))
         
         # Presets de intervalo rápido
         preset_frame = ctk.CTkFrame(col2, fg_color=("#F3F4F6", "#374151"), corner_radius=8)
@@ -499,12 +470,12 @@ class App(ctk.CTk):
                 command=lambda h=interval: self._apply_schedule_preset(h)
             ).pack(side="left", padx=2, pady=8)
         
-        self.sched_list = DynamicListFrame(col2, "Horários (HH:MM)", [], add_text="+ Horário", is_path=False, title_font=ctk.CTkFont(size=14, weight="bold"))
+        self.sched_list = DynamicListFrame(col2, "Horários (HH:MM)", [], add_text="+ Adicionar", is_path=False, title_font=ctk.CTkFont(size=14, weight="bold"), expand_list=True)
         self.sched_list.pack(fill="both", expand=True)
         
-        ctk.CTkFrame(col1, height=1, fg_color=("#E5E7EB", "#374151")).pack(fill="x", pady=15)
+        ctk.CTkFrame(col2, height=1, fg_color=("#E5E7EB", "#374151")).pack(fill="x", pady=15)
         
-        sec_frame = ctk.CTkFrame(col1, fg_color="transparent")
+        sec_frame = ctk.CTkFrame(col2, fg_color="transparent")
         sec_frame.pack(fill="x", pady=5)
         
         dbcc_container = ctk.CTkFrame(sec_frame, fg_color="transparent")
@@ -520,40 +491,31 @@ class App(ctk.CTk):
         ctk.CTkLabel(timeout_f, text="Timeout da Conexão ODBC (seg):").pack(side="left", padx=(0, 5))
         self.entry_timeout = ctk.CTkEntry(timeout_f, width=80, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
         self.entry_timeout.pack(side="left")
+        
+    def _on_engine_change(self, choice):
+        current_port = self.entry_port.get().strip()
+        if choice == "MongoDB":
+            if not current_port or current_port == "1433":
+                self.entry_port.delete(0, 'end')
+                self.entry_port.insert(0, "27017")
+            self.entry_instance.grid_remove()
+            self.lbl_instance.grid_remove()
+        else:
+            if not current_port or current_port == "27017":
+                self.entry_port.delete(0, 'end')
+                self.entry_port.insert(0, "1433")
+            self.lbl_instance.grid()
+            self.entry_instance.grid()
 
-    def _on_retention_mode_change(self, mode: str):
-        self.frame_qty.pack_forget()
-        self.frame_age.pack_forget()
-        self.frame_gfs.pack_forget()
-        if mode == "Quantidade": self.frame_qty.pack(pady=10, anchor="w")
-        elif mode == "Dias": self.frame_age.pack(pady=10, anchor="w")
-        elif mode == "GFS": self.frame_gfs.pack(pady=10, anchor="w")
+    def _toggle_pwd(self):
+        if self.entry_pass.cget("show") == "*":
+            self.entry_pass.configure(show=""); self.btn_eye.configure(image=self._load_icon("eye_off.png", (16,16))) 
+        else:
+            self.entry_pass.configure(show="*"); self.btn_eye.configure(image=self._load_icon("eye.png", (16,16))) 
 
-    def _apply_schedule_preset(self, interval_hours: int):
-        """Gera automaticamente os horários de backup a cada N horas e preenche o cronograma."""
-        hours = list(range(0, 24, interval_hours))
-        times = [f"{h:02d}:00" for h in hours]
-        self.sched_list.set_items(times)
 
-    def show_gfs_info(self):
-        msg = (
-            "A retenção GFS (Grandfather-Father-Son) é uma estratégia hierárquica de backup corporativo:\n\n"
-            "• Diários (Son): Mantém os últimos X backups realizados (ex: 7 dias).\n"
-            "• Semanais (Father): Mantém 1 backup por semana durante X semanas (ex: 4 semanas).\n"
-            "• Mensais (Grandfather): Mantém 1 backup por mês durante X meses (ex: 12 meses).\n\n"
-            "Isso permite voltar no tempo em longos períodos sem consumir muito espaço em disco!"
-        )
-        messagebox.showinfo("O que é Retenção GFS?", msg)
 
-    def show_dbcc_info(self):
-        msg = (
-            "DBCC CHECKDB (Database Console Command):\n\n"
-            "É uma rotina crítica de validação interna executada diretamente no motor do SQL Server.\n\n"
-            "• Verifica a integridade lógica e física de todos os objetos do banco de dados antes de iniciar a extração do backup.\n"
-            "• Garante que você nunca faça um backup de um banco de dados corrompido, evitando falsas sensações de segurança.\n"
-            "• Pode consumir recursos de processamento no servidor de banco de dados durante sua execução."
-        )
-        messagebox.showinfo("DBCC CHECKDB", msg)
+
 
     def _build_view_activity(self):
         frame_cards = ctk.CTkFrame(self.view_activity, fg_color="transparent")
@@ -598,11 +560,15 @@ class App(ctk.CTk):
         
         main_grid = ctk.CTkFrame(card, fg_color="transparent")
         main_grid.pack(fill="both", expand=True, padx=40, pady=40)
+        main_grid.grid_columnconfigure(0, weight=1)
         
-        ctk.CTkLabel(main_grid, text="Configurações Globais", font=ctk.CTkFont(size=20, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(0, 20))
+        col1 = ctk.CTkFrame(main_grid, fg_color="transparent")
+        col1.grid(row=0, column=0, sticky="nsew")
         
-        # Startup Settings
-        frame_startup = ctk.CTkFrame(main_grid, fg_color="transparent")
+        # Col1 Settings
+        ctk.CTkLabel(col1, text="Configurações Globais", font=ctk.CTkFont(size=20, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(0, 20))
+        
+        frame_startup = ctk.CTkFrame(col1, fg_color="transparent")
         frame_startup.pack(fill="x", pady=10)
         
         self.switch_startup_windows = ctk.CTkSwitch(frame_startup, text="Iniciar automaticamente com o Windows (Inicialização Oculta)", progress_color="#3B82F6", font=ctk.CTkFont(size=14))
@@ -626,6 +592,410 @@ class App(ctk.CTk):
         cfg["start_minimized"] = bool(self.switch_startup_minimized.get())
         self.config_mgr.save_config(cfg)
         messagebox.showinfo("Sucesso", "Configurações Globais salvas com sucesso!")
+
+    def _build_view_file_backup(self):
+        """Constrói a interface para a nova aba de Backup e Restauração de Arquivos."""
+        # Top-level action bar
+        action_bar = ctk.CTkFrame(self.view_file_backup, fg_color="transparent")
+        action_bar.pack(side="bottom", fill="x", pady=20)
+        
+        self.btn_run_file_backup = ctk.CTkButton(
+            action_bar, text="Executar Backup", fg_color=("#3B82F6", "#3B82F6"),
+            hover_color=("#2563EB", "#2563EB"), text_color="white",
+            command=self.action_run_file_backup, height=40, font=ctk.CTkFont(size=14, weight="bold")
+        )
+        self.btn_run_file_backup.pack(side="right", padx=(10, 0))
+        
+        self.btn_restore_files = ctk.CTkButton(
+            action_bar, text="Restaurar Arquivos", fg_color="transparent",
+            text_color=("#F59E0B", "#FCD34D"), border_color=("#F59E0B", "#FCD34D"),
+            border_width=2, hover_color=("#FEF3C7", "#78350F"),
+            command=self.action_restore_files_point, height=40, font=ctk.CTkFont(size=14, weight="bold")
+        )
+        self.btn_restore_files.pack(side="right")
+        
+        # Save settings button
+        self.btn_save_file_settings = ctk.CTkButton(
+            action_bar, text="Salvar Configurações", fg_color="transparent",
+            text_color=("#10B981", "#34D399"), border_color=("#10B981", "#34D399"),
+            border_width=2, hover_color=("#ECFDF5", "#064E3B"),
+            command=self.save_file_backup_settings, height=40, font=ctk.CTkFont(size=14, weight="bold")
+        )
+        self.btn_save_file_settings.pack(side="left")
+
+        # Scrollable container card
+        card = ctk.CTkScrollableFrame(self.view_file_backup, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
+        card.pack(side="top", fill="both", expand=True, pady=(0, 10))
+        
+        main_grid = ctk.CTkFrame(card, fg_color="transparent")
+        main_grid.pack(fill="x", expand=True, padx=20, pady=20)
+        
+        # 1. Habilitar Backup Switch
+        self.switch_file_backup_enabled = ctk.CTkSwitch(main_grid, text="Habilitar Backup de Arquivos", progress_color="#2ECC71", font=ctk.CTkFont(size=14, weight="bold"))
+        self.switch_file_backup_enabled.pack(anchor="w", pady=(0, 15))
+        
+        # 2. Diretórios de Origem
+        self.file_sources_list = DynamicListFrame(
+            main_grid, "Diretorio de Pastas ou Arquivos", [], add_text="+ Adicionar", is_path='any',
+            title_font=ctk.CTkFont(size=14, weight="bold"), list_height=30
+        )
+        self.file_sources_list.pack(fill="x", pady=(0, 15))
+        
+        # 3. Destinos de Backup
+        self.file_dest_list = DynamicListFrame(
+            main_grid, "Salvar backups em:", [], add_text="+ Adicionar", is_path='dir',
+            title_font=ctk.CTkFont(size=14, weight="bold"), list_height=20
+        )
+        self.file_dest_list.pack(fill="x", pady=(0, 15))
+        
+        # 4. Regra de Retenção Física Card
+        ret_card = ctk.CTkFrame(main_grid, fg_color=("#F9FAFB", "#374151"), corner_radius=8, border_width=1, border_color=("#E5E7EB", "#4B5563"))
+        ret_card.pack(fill="x", pady=(0, 20))
+        
+        ret_grid = ctk.CTkFrame(ret_card, fg_color="transparent")
+        ret_grid.pack(fill="both", expand=True, padx=15, pady=15)
+        
+        ctk.CTkLabel(ret_grid, text="Regra de Retenção Física (ZSTD)", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(0, 10))
+        
+        self.frame_file_full_qty = ctk.CTkFrame(ret_grid, fg_color="transparent")
+        self.frame_file_full_qty.pack(fill="x", pady=5)
+        
+        ctk.CTkLabel(self.frame_file_full_qty, text="Manter os últimos", text_color=("#4B5563", "#9CA3AF")).pack(side="left")
+        self.entry_file_full_qty = ctk.CTkEntry(self.frame_file_full_qty, width=60, justify="center")
+        self.entry_file_full_qty.insert(0, "5")
+        self.entry_file_full_qty.pack(side="left", padx=5)
+        ctk.CTkLabel(self.frame_file_full_qty, text="backups FULL (e todos os incrementais vinculados a cada um).", text_color=("#4B5563", "#9CA3AF")).pack(side="left")
+        
+        # 5. Agendamentos Incrementais Card
+        inc_card = ctk.CTkFrame(main_grid, fg_color=("#F9FAFB", "#374151"), corner_radius=8, border_width=1, border_color=("#E5E7EB", "#4B5563"))
+        inc_card.pack(fill="x", pady=(0, 20))
+        
+        inc_inner = ctk.CTkFrame(inc_card, fg_color="transparent")
+        inc_inner.pack(fill="both", expand=True, padx=15, pady=15)
+        
+        # Hourly presets bar for Incremental
+        preset_bar = ctk.CTkFrame(inc_inner, fg_color="transparent")
+        preset_bar.pack(fill="x", pady=(0, 8))
+        
+        ctk.CTkLabel(preset_bar, text="Presets:", font=ctk.CTkFont(size=12, weight="bold"), text_color=("#4B5563", "#9CA3AF")).pack(side="left", padx=(0, 5))
+        for prs in [1, 2, 3, 4, 6, 8, 12]:
+            btn = ctk.CTkButton(
+                preset_bar, text=f"{prs}h", width=35, height=24, fg_color=("#3B82F6", "#3B82F6"),
+                hover_color=("#2563EB", "#2563EB"), text_color="white", font=ctk.CTkFont(size=11),
+                command=lambda p=prs: self._apply_file_inc_schedule_preset(p)
+            )
+            btn.pack(side="left", padx=2)
+            
+        self.file_inc_sched_list = DynamicListFrame(
+            inc_inner, "Horários Backup Incremental", [], add_text="+ Adcionar", is_path=False,
+            title_font=ctk.CTkFont(size=14, weight="bold")
+        )
+        self.file_inc_sched_list.pack(fill="x", pady=(0, 5))
+        
+        # 6. Dias Backup Full Card
+        self.file_full_days_frame = ctk.CTkFrame(main_grid, fg_color=("#F9FAFB", "#374151"), corner_radius=8, border_width=1, border_color=("#E5E7EB", "#4B5563"))
+        self.file_full_days_frame.pack(fill="x", pady=(0, 20))
+        
+        ctk.CTkLabel(self.file_full_days_frame, text="Dias Backup Full (Semanal)", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", padx=15, pady=(10, 5))
+        
+        days_grid = ctk.CTkFrame(self.file_full_days_frame, fg_color="transparent")
+        days_grid.pack(fill="x", padx=10, pady=(0, 10))
+        
+        self.full_days_vars = {} # { "Monday": (BooleanVar, CTkEntry) }
+        
+        weekdays = [
+            ("Monday", "Segunda"),
+            ("Tuesday", "Terça"),
+            ("Wednesday", "Quarta"),
+            ("Thursday", "Quinta"),
+            ("Friday", "Sexta"),
+            ("Saturday", "Sábado"),
+            ("Sunday", "Domingo")
+        ]
+        
+        for idx, (day_en, day_pt) in enumerate(weekdays):
+            r = idx // 2
+            c = idx % 2
+            
+            day_f = ctk.CTkFrame(days_grid, fg_color="transparent")
+            day_f.grid(row=r, column=c, sticky="nsew", padx=5, pady=4)
+            
+            var = ctk.BooleanVar(value=False)
+            chk = ctk.CTkCheckBox(day_f, text=day_pt, variable=var, font=ctk.CTkFont(size=12), width=100)
+            chk.pack(side="left", padx=(0, 5))
+            
+            ent = ctk.CTkEntry(day_f, width=55, justify="center", placeholder_text="00:00", font=ctk.CTkFont(size=11))
+            ent.insert(0, "22:00")
+            ent.pack(side="right")
+            ent.bind('<KeyRelease>', lambda e, w=ent: self._time_mask(e, w))
+            
+            self.full_days_vars[day_en] = (var, ent)
+            
+        days_grid.grid_columnconfigure(0, weight=1)
+        days_grid.grid_columnconfigure(1, weight=1)
+        
+        # 7. Motor e Nível de Compressão Card
+        motor_card = ctk.CTkFrame(main_grid, fg_color=("#F9FAFB", "#374151"), corner_radius=8, border_width=1, border_color=("#E5E7EB", "#4B5563"))
+        motor_card.pack(fill="x", pady=(0, 15))
+        
+        motor_grid = ctk.CTkFrame(motor_card, fg_color="transparent")
+        motor_grid.pack(fill="both", expand=True, padx=15, pady=15)
+        
+        ctk.CTkLabel(motor_grid, text="Nível de Compressão ZSTD:", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(side="left", padx=(0, 15))
+        self.entry_file_zstd_level = ctk.CTkOptionMenu(
+            motor_grid, width=100, fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"),
+            button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280"),
+            values=["15", "16", "17", "18", "19"]
+        )
+        self.entry_file_zstd_level.pack(side="left")
+        self.entry_file_zstd_level.set("15")
+
+    def show_gfs_info(self):
+        msg = (
+            "Esquema de Retenção GFS (Grandfather-Father-Son):\n\n"
+            "• Diários (Son): Guarda os últimos X backups diários.\n"
+            "• Semanais (Father): Mantém o primeiro backup de cada semana por X semanas.\n"
+            "• Mensais (Grandfather): Preserva o primeiro backup de cada mês por X meses.\n\n"
+            "Este método maximiza o histórico de restauração a longo prazo, otimizando drasticamente a ocupação do disco."
+        )
+        messagebox.showinfo("Esquema GFS", msg)
+
+    def show_dbcc_info(self):
+        msg = (
+            "DBCC CHECKDB (Validação de Integridade):\n\n"
+            "Quando ativado, o sistema executa testes de consistência física e lógica em todas as tabelas da base de dados antes do backup iniciar.\n\n"
+            "Se o banco apresentar corrupção, o backup é abortado imediatamente e você recebe um alerta crítico, evitando herdar corrupção física nos backups históricos."
+        )
+        messagebox.showinfo("Validação DBCC", msg)
+
+    def _on_retention_mode_change(self, mode):
+        self.frame_qty.pack_forget()
+        self.frame_age.pack_forget()
+        self.frame_gfs.pack_forget()
+        
+        if mode == "Quantidade":
+            self.frame_qty.pack(fill="x", pady=5)
+        elif mode == "Dias":
+            self.frame_age.pack(fill="x", pady=5)
+        elif mode == "GFS":
+            self.frame_gfs.pack(fill="x", pady=5)
+
+
+
+    def _apply_file_inc_schedule_preset(self, interval_hours):
+        times = []
+        for h in range(0, 24, interval_hours):
+            times.append(f"{h:02d}:00")
+        self.file_inc_sched_list.set_items(times)
+
+    def _apply_schedule_preset(self, interval_hours):
+        times = []
+        for h in range(0, 24, interval_hours):
+            times.append(f"{h:02d}:00")
+        self.sched_list.set_items(times)
+
+    def _time_mask(self, event, widget):
+        if event.keysym in ('BackSpace', 'Delete', 'Left', 'Right', 'Up', 'Down', 'Tab'): return
+        raw = widget.get().replace(':', '')
+        digits = ''.join([c for c in raw if c.isdigit()])[:4]
+        if len(digits) >= 2 and int(digits[:2]) > 23: digits = '23' + digits[2:]
+        if len(digits) >= 4 and int(digits[2:4]) > 59: digits = digits[:2] + '59'
+        formatted = digits
+        if len(digits) >= 3: formatted = digits[:2] + ':' + digits[2:]
+        if formatted != widget.get():
+            widget.delete(0, 'end')
+            widget.insert(0, formatted)
+
+    def save_file_backup_settings(self):
+        conn = self._get_active_conn()
+        if not conn:
+            messagebox.showwarning("Nenhum Perfil Selecionado", "Por favor, selecione ou crie um perfil de conexão antes de salvar as configurações de arquivos.")
+            return False
+            
+        sources = self.file_sources_list.get_items()
+        if not sources:
+            messagebox.showwarning("Campos Incompletos", "Por favor, adicione pelo menos uma Origem (Arquivo ou Pasta).")
+            return False
+            
+        dests = self.file_dest_list.get_items()
+        if not dests:
+            messagebox.showwarning("Campos Incompletos", "Por favor, adicione pelo menos um Destino para o backup de arquivos.")
+            return False
+            
+        # Lê e valida o cronograma de backup Full do grid semanal
+        full_schedules = {}
+        import re
+        for day_en, (var, ent) in self.full_days_vars.items():
+            if var.get():
+                time_str = ent.get().strip()
+                if not re.match(r"^\d{2}:\d{2}$", time_str):
+                    messagebox.showerror("Erro de Horário", f"Formato de horário inválido para {day_en}: '{time_str}'. Use HH:MM (ex: 22:00).")
+                    return False
+                full_schedules[day_en] = time_str
+                
+        # Verifica colisões de horários entre Incremental e Full
+        inc_times = self.file_inc_sched_list.get_items()
+        for day_en, full_time in full_schedules.items():
+            if full_time in inc_times:
+                messagebox.showwarning(
+                    "Colisão de Horários Detectada",
+                    f"Atenção: O horário de backup Full na {day_en} ({full_time}) coincide com a sua lista de backups Incrementais.\n\n"
+                    "Por segurança, o backup FULL terá prioridade automática e o Incremental correspondente será ignorado."
+                )
+                
+        cfg = self.config_mgr.current_config
+        conn_dict = cfg["connections"][self.active_conn_idx]
+        
+        conn_dict["file_backup"] = {
+            "enabled": bool(self.switch_file_backup_enabled.get()),
+            "sources": sources,
+            "destinations": dests,
+            "compression_level": int(self.entry_file_zstd_level.get()),
+            "incremental_schedules": self.file_inc_sched_list.get_items(),
+            "full_schedules": full_schedules,
+            "retention_type": "QUANTITY",
+            "retention_quantity": 10,
+            "retention_age_days": 15,
+            "gfs_daily": 7,
+            "gfs_weekly": 4,
+            "gfs_monthly": 12,
+            "retention_full_qty": int(self.entry_file_full_qty.get() or 5)
+        }
+        self.config_mgr.save_config(cfg)
+        messagebox.showinfo("Sucesso", "Configurações de Backup de Arquivos salvas no Perfil ativo!")
+        return True
+
+    def action_run_file_backup(self):
+        if not self.save_file_backup_settings():
+            return
+            
+        conn = self._get_active_conn()
+        settings = conn["file_backup"]
+        sources = settings["sources"]
+        zstd_level = settings["compression_level"]
+        profile_name = conn.get("name", "arquivos")
+        
+        dests = settings.get("destinations", [])
+        if not dests:
+            messagebox.showerror("Destino Requerido", "Por favor, cadastre pelo menos 1 Destino de backup nas Configurações de Arquivos.")
+            return
+            
+        self.switch_view("backup")
+        self.orchestrator.execute_file_backup(
+            sources=sources,
+            destinations=dests,
+            backup_type="incremental",
+            profile_name=profile_name,
+            compression_level=zstd_level,
+            retention_config=settings,
+            is_manual=True
+        )
+
+    def action_restore_files_point(self):
+        packages_dir = filedialog.askdirectory(title="Selecione o diretório onde os pacotes .pgb-files estão armazenados")
+        if not packages_dir:
+            return
+            
+        packages_dir = packages_dir.replace("/", "\\")
+        
+        from src.drivers.file_backup import FileBackupEngine
+        engine = FileBackupEngine()
+        
+        try:
+            chains = engine.discover_restore_points(packages_dir)
+        except Exception as e:
+            messagebox.showerror("Erro de Leitura", f"Não foi possível ler a pasta selecionada: {e}")
+            return
+            
+        if not chains:
+            messagebox.showinfo("Discovery", "Nenhum backup autodescritivo (.pgb-files) foi localizado no diretório selecionado.")
+            return
+            
+        options_map = {}
+        dropdown_options = []
+        
+        for chain_id, pkgs in chains.items():
+            for pkg in pkgs:
+                date_obj = datetime.fromtimestamp(pkg["timestamp"])
+                date_str = date_obj.strftime("%Y-%m-%d %H:%M:%S")
+                opt_label = f"{date_str} - {pkg['backup_type'].upper()} (Cadeia: {chain_id[:8]}...)"
+                dropdown_options.append(opt_label)
+                options_map[opt_label] = pkg["package_path"]
+                
+        popup = ctk.CTkToplevel(self)
+        popup.title("Disaster Recovery - Restaurar Arquivos")
+        popup.geometry("520x400")
+        popup.transient(self)
+        popup.grab_set()
+        
+        popup.update_idletasks()
+        x = (popup.winfo_screenwidth() // 2) - (520 // 2)
+        y = (popup.winfo_screenheight() // 2) - (400 // 2)
+        popup.geometry(f"+{x}+{y}")
+        
+        ctk.CTkLabel(popup, text="Restauração Stateless de Arquivos", font=ctk.CTkFont(size=16, weight="bold")).pack(pady=(20, 10))
+        
+        ctk.CTkLabel(popup, text="Ponto de Restauração:", text_color=("#4B5563", "#9CA3AF")).pack(anchor="w", padx=40, pady=(10, 2))
+        restore_point_var = ctk.StringVar()
+        combo_points = ctk.CTkOptionMenu(
+            popup, variable=restore_point_var, values=dropdown_options, width=440,
+            fg_color=("#F9FAFB", "#374151"), text_color=("#111827", "#F9FAFB"),
+            button_color=("#E5E7EB", "#4B5563"), button_hover_color=("#D1D5DB", "#6B7280")
+        )
+        combo_points.pack(pady=5)
+        if dropdown_options:
+            restore_point_var.set(dropdown_options[-1])
+            
+        ctk.CTkLabel(popup, text="Restaurar para a Pasta Destino:", text_color=("#4B5563", "#9CA3AF")).pack(anchor="w", padx=40, pady=(10, 2))
+        frame_dst = ctk.CTkFrame(popup, fg_color="transparent")
+        frame_dst.pack(pady=5)
+        
+        entry_dest_dir = ctk.CTkEntry(frame_dst, width=380, fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
+        entry_dest_dir.pack(side="left")
+        cfg_src = self.config_mgr.current_config.get("file_backup", {}).get("source_dir", "")
+        entry_dest_dir.insert(0, cfg_src)
+        
+        def browse_dest():
+            path = filedialog.askdirectory(title="Selecione a Pasta de Destino da Restauração")
+            if path:
+                entry_dest_dir.delete(0, 'end')
+                entry_dest_dir.insert(0, path.replace("/", "\\"))
+                
+        btn_browse_dst = ctk.CTkButton(
+            frame_dst, text="", image=self._load_icon("automation.png", (16,16)), width=35,
+            fg_color=("#E5E7EB", "#4B5563"), hover_color=("#D1D5DB", "#6B7280"),
+            command=browse_dest
+        )
+        btn_browse_dst.pack(side="left", padx=(5, 0))
+        
+        lbl_warn = ctk.CTkLabel(
+            popup, text="⚠️ Atenção: A restauração irá extrair recursivamente a cadeia\ncompleta sobrescrevendo arquivos na pasta selecionada.",
+            font=ctk.CTkFont(size=12, weight="bold"), text_color="#E67E22", justify="center"
+        )
+        lbl_warn.pack(pady=15)
+        
+        def confirm_restore():
+            selected_lbl = restore_point_var.get()
+            selected_pkg = options_map.get(selected_lbl)
+            target_dst = entry_dest_dir.get().strip()
+            
+            if not selected_pkg or not target_dst:
+                messagebox.showwarning("Campos Requeridos", "Selecione o ponto de restauração e a pasta destino.")
+                return
+                
+            popup.destroy()
+            self.switch_view("backup")
+            self.orchestrator.execute_file_restore(
+                target_package_path=selected_pkg,
+                packages_dir=packages_dir,
+                destination_dir=target_dst
+            )
+            
+        ctk.CTkButton(
+            popup, text="Confirmar e Iniciar Restauração", command=confirm_restore,
+            height=40, font=ctk.CTkFont(size=14, weight="bold"),
+            fg_color=("#E67E22", "#E67E22"), hover_color=("#D35400", "#D35400"), text_color="white"
+        ).pack(pady=(10, 15), padx=40, fill="x")
 
     def _on_log_filter_change(self, choice):
         if choice == "Últimos 7 dias": self.log_filter_days = 7
@@ -701,7 +1071,22 @@ class App(ctk.CTk):
             "engine": "SQL Server", "host": "localhost", "port": 1433, "instance": "", "username": "sa", "password": "",
             "database": "DB", "destinations": [], "schedules": [],
             "retention_type": "Quantidade", "retention_quantity": 10, "retention_age_days": 15,
-            "gfs_daily": 7, "gfs_weekly": 4, "gfs_monthly": 12, "timeout": 3600, "require_dbcc": True
+            "gfs_daily": 7, "gfs_weekly": 4, "gfs_monthly": 12, "timeout": 3600, "require_dbcc": True,
+            "file_backup": {
+                "enabled": False,
+                "sources": [],
+                "destinations": [],
+                "compression_level": 15,
+                "incremental_schedules": [],
+                "full_schedules": {},
+                "retention_type": "QUANTITY",
+                "retention_quantity": 10,
+                "retention_age_days": 15,
+                "gfs_daily": 7,
+                "gfs_weekly": 4,
+                "gfs_monthly": 12,
+                "retention_full_qty": 5
+            }
         }
         cfg = self.config_mgr.current_config
         cfg["connections"].append(new_conn)
@@ -784,6 +1169,11 @@ class App(ctk.CTk):
         conn = self._get_active_conn()
         if not conn: return
         
+        if conn.get("db_backup_enabled", True): self.switch_db_backup_enabled.select()
+        else: self.switch_db_backup_enabled.deselect()
+        
+        self.db_dest_list.set_items(conn.get("destinations", []))
+        
         self.entry_name.delete(0, 'end'); self.entry_name.insert(0, conn.get("name", ""))
         self.entry_engine.set(conn.get("engine", "SQL Server"))
         self._on_engine_change(self.entry_engine.get())
@@ -793,8 +1183,31 @@ class App(ctk.CTk):
         self.entry_db.delete("1.0", "end"); self.entry_db.insert("1.0", conn.get("database", "").replace(",", "\n"))
         self.entry_user.delete(0, 'end'); self.entry_user.insert(0, conn.get("username", ""))
         self.entry_pass.delete(0, 'end')
-        self.dest_list.set_items(conn.get("destinations", []))
-        self.extras_list.set_items(conn.get("extras", []))
+        # Carrega as configurações de backup de arquivos físicos
+        file_cfg = conn.get("file_backup", {})
+        if file_cfg.get("enabled", True): self.switch_file_backup_enabled.select()
+        else: self.switch_file_backup_enabled.deselect()
+        
+        self.file_sources_list.set_items(file_cfg.get("sources", []))
+        self.file_dest_list.set_items(file_cfg.get("destinations", []))
+        self.file_inc_sched_list.set_items(file_cfg.get("incremental_schedules", []))
+        # Carrega o cronograma Full do grid semanal
+        full_sched = file_cfg.get("full_schedules", {})
+        if isinstance(full_sched, list):
+            full_sched = {day: "22:00" for day in full_sched}
+            
+        for day_en, (var, ent) in self.full_days_vars.items():
+            ent.delete(0, 'end')
+            if day_en in full_sched:
+                var.set(True)
+                ent.insert(0, str(full_sched[day_en]))
+            else:
+                var.set(False)
+                ent.insert(0, "22:00")
+                
+        self.entry_file_zstd_level.set(str(file_cfg.get("compression_level", 15)))
+        
+        self.entry_file_full_qty.delete(0, 'end'); self.entry_file_full_qty.insert(0, str(file_cfg.get("retention_full_qty", 5)))
         
         self.sched_list.set_items(conn.get("schedules", []))
         
@@ -818,7 +1231,7 @@ class App(ctk.CTk):
         raw_db = conn.get("database", "Banco Desconhecido")
         dbs = [d.strip() for d in raw_db.split(",") if d.strip()]
         self.lbl_src_title.configure(text="\n".join(dbs) if dbs else "Banco Desconhecido")
-        self.lbl_dest_sub.configure(text=f"{len(conn.get('destinations', []))} Destinos")
+        self.lbl_dest_sub.configure(text=f"{len(conn.get('destinations', []))} Destinos DB / {len(file_cfg.get('destinations', []))} Destinos Arq")
 
     def action_fetch_databases(self):
         self.btn_fetch_dbs.configure(state="disabled")
@@ -999,19 +1412,19 @@ class App(ctk.CTk):
         threading.Thread(target=task, daemon=True).start()
 
     def save_connections(self):
-        # Validação obrigatória de ao menos 1 Destino para backup
-        dests = self.dest_list.get_items()
-        if not dests:
-            messagebox.showerror("Destino Requerido", "Por favor, cadastre pelo menos 1 Destino de backup antes de salvar a conexão.")
-            return
-
         self.btn_save_conn.configure(text="Validando...", state="disabled")
         self.update()
         
+        db_enabled = bool(self.switch_db_backup_enabled.get())
+        
         def task():
-            success, msg = self._test_connection_logic()
+            if db_enabled:
+                success, msg = self._test_connection_logic()
+            else:
+                success, msg = True, "OK"
+                
             def safe_update():
-                self.btn_save_conn.configure(text="Salvar Perfil", state="normal")
+                self.btn_save_conn.configure(text="Salvar Configuração", state="normal")
                 if not success: 
                     messagebox.showerror("Validação Recusada", "As credenciais fornecidas não acessam o banco. A configuração NÃO foi salva. Detalhes em Atividades.")
                     self.orchestrator.db_manager.log_event(self.entry_name.get() or "Novo Perfil", "FALHA CRÍTICA", 0, "VALIDAÇÃO PERFIL", msg)
@@ -1020,6 +1433,8 @@ class App(ctk.CTk):
                     
                 cfg = self.config_mgr.current_config
                 conn = cfg["connections"][self.active_conn_idx]
+                
+                conn["db_backup_enabled"] = db_enabled
                 conn["name"] = self.entry_name.get()
                 conn["engine"] = self.entry_engine.get()
                 conn["host"] = self.entry_host.get()
@@ -1027,15 +1442,32 @@ class App(ctk.CTk):
                 conn["instance"] = self.entry_instance.get()
                 conn["database"] = self.entry_db.get("1.0", "end-1c").replace("\n", ",").strip()
                 conn["username"] = self.entry_user.get()
-                conn["destinations"] = self.dest_list.get_items()
-                conn["extras"] = self.extras_list.get_items()
                 
                 pwd = self.entry_pass.get()
                 if pwd: conn["password"] = self.config_mgr.security.encrypt_data(pwd)
+                
+                # Destinos específicos da conexão
+                conn["destinations"] = self.db_dest_list.get_items()
+                
+                # Automação e Retenção específicas da conexão
+                conn["schedules"] = self.sched_list.get_items()
+                conn["retention_type"] = self.retention_mode.get()
+                conn["retention_quantity"] = int(self.entry_qty.get() or 10)
+                conn["retention_age_days"] = int(self.entry_age.get() or 15)
+                conn["gfs_daily"] = int(self.entry_daily.get() or 7)
+                conn["gfs_weekly"] = int(self.entry_weekly.get() or 4)
+                conn["gfs_monthly"] = int(self.entry_monthly.get() or 12)
+                conn["require_dbcc"] = bool(self.switch_dbcc.get())
+                conn["timeout"] = int(self.entry_timeout.get() or 3600)
                     
                 self.config_mgr.save_config(cfg)
                 self._refresh_conn_dropdown()
-                messagebox.showinfo("Blindagem Ativa", "Perfil validado e salvo!")
+                
+                if db_enabled:
+                    messagebox.showinfo("Blindagem Ativa", "Perfil validado e salvo com sucesso!")
+                else:
+                    messagebox.showinfo("Blindagem Ativa", "Configuração salva com sucesso! (Backup de Banco de Dados Desativado)")
+                    
             self.after(0, safe_update)
             
         import threading
@@ -1043,30 +1475,6 @@ class App(ctk.CTk):
             
 
 
-    def save_gfs(self):
-        try:
-            cfg = self.config_mgr.current_config
-            conn = cfg["connections"][self.active_conn_idx]
-            conn_name = conn.get("name", "Desconhecido")
-            conn["schedules"] = self.sched_list.get_items()
-            conn["retention_type"] = self.retention_mode.get()
-            conn["retention_quantity"] = int(self.entry_qty.get() or 10)
-            conn["retention_age_days"] = int(self.entry_age.get() or 15)
-            conn["gfs_daily"] = int(self.entry_daily.get() or 7)
-            conn["gfs_weekly"] = int(self.entry_weekly.get() or 4)
-            conn["gfs_monthly"] = int(self.entry_monthly.get() or 12)
-            conn["require_dbcc"] = bool(self.switch_dbcc.get())
-            conn["timeout"] = int(self.entry_timeout.get() or 3600)
-            
-            self.config_mgr.save_config(cfg)
-            messagebox.showinfo("Configuração", "Automação salva com sucesso.")
-            self.orchestrator.db_manager.log_event(conn_name, "SUCESSO", 0, "CONFIGURAÇÃO", "Regras de automação atualizadas com sucesso.")
-            self.update_logs_grid() 
-        except Exception as e:
-            messagebox.showerror("Erro", "Houve um problema ao salvar as configurações. Verifique a aba de Atividades.")
-            import traceback
-            self.orchestrator.db_manager.log_event(conn_name, "FALHA CRÍTICA", 0, "CONFIGURAÇÃO", f"Erro:\n{traceback.format_exc()}")
-            self.update_logs_grid()
 
     def hide_to_tray(self): self.withdraw()
 
@@ -1146,11 +1554,22 @@ class App(ctk.CTk):
         total_bytes = 0
         all_schedules = []
         for conn in self._get_connections_list():
-            all_schedules.extend(conn.get("schedules", []))
-            for dest in conn.get("destinations", []):
-                if os.path.exists(dest):
-                    for f in os.listdir(dest):
-                        if f.endswith(".pgb"): total_bytes += os.path.getsize(os.path.join(dest, f))
+            # DB schedules and destinations
+            if conn.get("db_backup_enabled", True):
+                all_schedules.extend(conn.get("schedules", []))
+                for dest in conn.get("destinations", []):
+                    if os.path.exists(dest):
+                        for f in os.listdir(dest):
+                            if f.endswith(".pgb"): total_bytes += os.path.getsize(os.path.join(dest, f))
+            
+            # File backups
+            file_cfg = conn.get("file_backup", {})
+            if file_cfg.get("enabled", True):
+                all_schedules.extend(file_cfg.get("incremental_schedules", []))
+                for dest in file_cfg.get("destinations", []):
+                    if os.path.exists(dest):
+                        for f in os.listdir(dest):
+                            if f.endswith(".pgb-files"): total_bytes += os.path.getsize(os.path.join(dest, f))
                             
         self.lbl_storage.configure(text=f"{total_bytes / (1024**3):.2f} GB" if total_bytes > 1024**3 else f"{total_bytes / (1024**2):.2f} MB")
         

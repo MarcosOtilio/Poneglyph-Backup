@@ -16,6 +16,7 @@ class ConfigManager:
             "theme": "Light",
             "start_with_windows": True,
             "start_minimized": False,
+            "destinations": ["C:\\Backups\\Poneglyph"],
             "connections": [
                 {
                     "name": "Banco_Producao_Local",
@@ -25,7 +26,6 @@ class ConfigManager:
                     "username": "sa",
                     "password": "",
                     "database": "MasterDB",
-                    "destinations": ["C:\\Backups\\Poneglyph"],
                     "timeout": 3600,
                     "require_dbcc": True,
                     "retention_type": "QUANTITY",
@@ -66,7 +66,6 @@ class ConfigManager:
                         "username": data.get("username", "sa"),
                         "password": data.get("password", ""),
                         "database": data.get("database", "MasterDB"),
-                        "destinations": data.get("destinations", ["C:\\Backups\\Poneglyph"]),
                         "timeout": data.get("timeout", 3600),
                         "require_dbcc": data.get("require_dbcc", True),
                         "retention_type": data.get("retention_type", "QUANTITY"),
@@ -80,6 +79,11 @@ class ConfigManager:
                     data = {"theme": data.get("theme", "Light"), "connections": [conn_data]}
                     self.save_config(data)
                     
+                if "destinations" not in data:
+                    first_conn = data.get("connections", [{}])[0]
+                    data["destinations"] = first_conn.get("destinations", ["C:\\Backups\\Poneglyph"])
+                    self.save_config(data)
+
                 return data
         except Exception as e:
             logging.error(f"Arquivo config.json ilegível ou corrompido: {e}")

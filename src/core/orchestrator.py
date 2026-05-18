@@ -8,11 +8,12 @@ from src.core.scheduler import RetentionEngine
 from src.drivers.sql_server import SQLServerBackupEngine
 from src.drivers.mongo import MongoBackupEngine
 from src.storage.local import LocalStorageEngine
+from src.config import ConfigManager
 
 class Orchestrator:
     """
-    O CoraÃ§Ã£o do Sistema. Opera como Singleton para garantir controle unificado de threads.
-    Agora possui suporte a processamento em lote (Batch) de mÃºltiplas conexÃµes.
+    O Coração do Sistema. Opera como Singleton para garantir controle unificado de threads.
+    Agora possui suporte a processamento em lote (Batch) de múltiplas conexões.
     """
     _instance = None
     _lock = threading.Lock()
@@ -59,12 +60,13 @@ class Orchestrator:
         return os.path.join(os.environ.get('PUBLIC', 'C:\\Users\\Public'), 'PoneglyphTemp', *parts)
 
     def force_gfs_cleanup_batch(self, connections: list):
-        """Limpa de forma massiva as conexÃµes listadas na entrada."""
+        """Limpa de forma massiva as conexões listadas na entrada."""
         def task():
             if not self.run_mutex.acquire(blocking=False):
-                self._change_state("ERROR", "Mutex Block: Outra transaÃ§Ã£o I/O estÃ¡ bloqueando o acesso.")
+                self._change_state("ERROR", "Mutex Block: Outra transação I/O está bloqueando o acesso.")
                 return
             try:
+                from src.core.scheduler import RetentionEngine
                 engine = RetentionEngine()
                 for conn_cfg in connections:
                     raw_dbs = conn_cfg.get('database', 'Desconhecido')
@@ -72,22 +74,22 @@ class Orchestrator:
                     self._change_state("PROGRESS", f"[{conn_cfg.get('name')}] Varrendo Expurgos...")
                     
                     for db_name in db_names:
-                        for dest in conn_cfg.get('destinations', []):
+                        for dest in conn_cfg.get("destinations", []):
                             engine.apply_retention(dest, db_name, conn_cfg)
-                self._change_state("STANDBY", "Varredura de Expurgo concluÃ­da com sucesso.")
+                self._change_state("STANDBY", "Varredura de Expurgo concluída com sucesso.")
             except Exception as e:
-                self._change_state("ERROR", f"Falha catastrÃ³fica no motor de RetenÃ§Ã£o: {e}")
+                self._change_state("ERROR", f"Falha catastrófica no motor de Retenção: {e}")
             finally:
                 self.run_mutex.release()
 
         threading.Thread(target=task, daemon=True, name="ManualGFSTask").start()
 
     def execute_backup_batch(self, connections: list, is_manual: bool = False):
-        """Executa um lote de backups lÃ³gicos em sÃ©rie, respeitando bloqueios."""
+        """Executa um lote de backups lógicos em série, respeitando bloqueios."""
         def task():
-            if not self.run_mutex.acquire(blocking=False):
+            if not self.run_mutex.acquire(blocking=not is_manual):
                 if is_manual:
-                    self._change_state("ERROR", "ImpossÃ­vel intervir. Pipeline Agendada em andamento.")
+                    self._change_state("ERROR", "Impossível intervir. Pipeline Agendada em andamento.")
                 return
 
             try:
@@ -104,15 +106,14 @@ class Orchestrator:
                     
                     engine_type = conn_cfg.get('engine', 'SQL Server')
                     conn_start_time = time.time()
-                    
                     for db_idx, database_name in enumerate(database_names):
-                        # Cria .bak num diretÃ³rio pÃºblico do SO garantindo nÃ£o-colisÃ£o e bypassando bloqueios de I/O do MSSQL
+                        # Cria .bak num diretório público do SO garantindo não-colisão e bypassando bloqueios de I/O do MSSQL
                         public_temp = self._get_public_work_dir()
                         os.makedirs(public_temp, exist_ok=True)
                         temp_bak_path = os.path.join(public_temp, f"poneglyph_{database_name}_{idx}_{db_idx}_temp.bak")
                         
                         try:
-                            self._change_state("PROGRESS", f"[{conn_name}] Iniciando ExtraÃ§Ã£o {engine_type} para '{database_name}'...")
+                            self._change_state("PROGRESS", f"[{conn_name}] Iniciando Extração {engine_type} para '{database_name}'...")
                             
                             if engine_type == "MongoDB":
                                 driver = MongoBackupEngine(
@@ -130,9 +131,9 @@ class Orchestrator:
                             driver.connect()
                             
                             if conn_cfg.get('require_dbcc', True):
-                                self._change_state("PROGRESS", f"[{conn_name}] ValidaÃ§Ã£o de Integridade no banco '{database_name}'...")
+                                self._change_state("PROGRESS", f"[{conn_name}] Validação de Integridade no banco '{database_name}'...")
                                 driver.check_integrity()
-
+ 
                             driver.execute_backup(temp_bak_path)
                             driver.disconnect()
                             temp_baks.append((temp_bak_path, database_name))
@@ -141,13 +142,13 @@ class Orchestrator:
                             errors_count += 1
                             import traceback
                             error_msg = f"{str(loop_err)}\n\nTraceback:\n{traceback.format_exc()}"
-                            self.db_manager.log_event(conn_name + " / " + database_name, "FALHA CRÃTICA", 0, f"FAILED ({engine_type})", error_msg)
+                            self.db_manager.log_event(conn_name + " / " + database_name, "FALHA CRÍTICA", 0, f"FAILED ({engine_type})", error_msg)
                             self._change_state("ERROR", f"Falha em {conn_name} ({database_name}): {str(loop_err)}")
-                            time.sleep(2) # Permite usuÃ¡rio ler o status antes de pular
-
+                            time.sleep(2) # Permite usuário ler o status antes de pular
+ 
                     if temp_baks:
                         try:
-                            self._change_state("PROGRESS", f"[{conn_name}] Envelopando mÃºltiplos bancos e arquivos extras no PGB...")
+                            self._change_state("PROGRESS", f"[{conn_name}] Envelopando múltiplos bancos e arquivos extras no PGB...")
                             storage = LocalStorageEngine()
                             
                             # Limpa nomes especiais pra gerar o nome do arquivo final baseado no conn_name
@@ -155,20 +156,20 @@ class Orchestrator:
                             final_paths = storage.save_backup(
                                 [t[0] for t in temp_baks],
                                 clean_conn_name,
-                                conn_cfg.get('destinations', []),
+                                conn_cfg.get("destinations", []),
                                 conn_cfg.get('extras', []),
                                 engine_type,
                                 [t[1] for t in temp_baks]
                             )
                             
                             if not final_paths:
-                                raise Exception("Destinos de armazenamento inacessÃ­veis ou pastas inexistentes.")
+                                raise Exception("Destinos de armazenamento inacessíveis ou pastas inexistentes.")
                                 
                             file_size = os.path.getsize(final_paths[0])
                             elapsed = time.time() - conn_start_time
                             elapsed_str = self._format_elapsed(elapsed)
                             
-                            # Registra sucesso para cada banco individualmente para fins de histÃ³rico
+                            # Registra sucesso para cada banco individualmente para fins de histórico
                             for _, db_name in temp_baks:
                                 self.db_manager.log_event(conn_name + " / " + db_name, "SUCESSO", file_size, f"PASS ({engine_type})", f"Agrupado no pacote PGB | Tempo: {elapsed_str}")
                                 
@@ -178,7 +179,7 @@ class Orchestrator:
                             elapsed = time.time() - conn_start_time
                             elapsed_str = self._format_elapsed(elapsed)
                             error_msg = f"{str(pgb_err)}\n\nTempo decorrido: {elapsed_str}\n\nTraceback:\n{traceback.format_exc()}"
-                            self.db_manager.log_event(conn_name, "FALHA CRÃTICA", 0, f"FAILED ({engine_type})", error_msg)
+                            self.db_manager.log_event(conn_name, "FALHA CRÍTICA", 0, f"FAILED ({engine_type})", error_msg)
                             self._change_state("ERROR", f"Falha ao gerar pacote PGB para {conn_name}: {str(pgb_err)}")
                             time.sleep(2)
                         finally:
@@ -203,7 +204,7 @@ class Orchestrator:
         """Pipeline reverso: Decripta e injeta um pacote .pgb ou .bak de volta no SQL Server."""
         def task():
             if not self.run_mutex.acquire(blocking=False):
-                self._change_state("ERROR", "Mutex Block: Outra transaÃ§Ã£o I/O estÃ¡ bloqueando o acesso.")
+                self._change_state("ERROR", "Mutex Block: Outra transação I/O está bloqueando o acesso.")
                 return
                 
             conn_name = conn_cfg.get('name', 'Desconhecido')
@@ -218,16 +219,16 @@ class Orchestrator:
                 storage = LocalStorageEngine()
                 
                 engine_type = conn_cfg.get('engine', 'SQL Server')
-
-                # Se for um pacote Poneglyph ZSTD, extrai todos os bancos. Se jÃ¡ for bak bruto, usa direto.
+ 
+                # Se for um pacote Poneglyph ZSTD, extrai todos os bancos. Se já for bak bruto, usa direto.
                 if pgb_path.lower().endswith('.pgb'):
                     self._change_state("PROGRESS", f"[{conn_name}] Extraindo pacote blindado PGB...")
                     manifest = storage.read_manifest(pgb_path)
                     manifest_engine = manifest.get("engine")
                     if manifest_engine and manifest_engine != engine_type:
                         raise Exception(
-                            f"ProteÃ§Ã£o de motor acionada: este pacote PGB foi criado para '{manifest_engine}', "
-                            f"mas a conexÃ£o selecionada Ã© '{engine_type}'. Restore abortado."
+                            f"Proteção de motor acionada: este pacote PGB foi criado para '{manifest_engine}', "
+                            f"mas a conexão selecionada é '{engine_type}'. Restore abortado."
                         )
                     extracted_baks = storage.extract_backup(pgb_path, public_temp)
                     target_files = extracted_baks
@@ -245,11 +246,11 @@ class Orchestrator:
                         detected_engine = storage.detect_payload_engine(target_file)
                         if detected_engine != "Unknown" and detected_engine != engine_type:
                             raise Exception(
-                                f"ProteÃ§Ã£o de motor acionada: o payload '{os.path.basename(target_file)}' "
-                                f"parece ser '{detected_engine}', mas a conexÃ£o selecionada Ã© '{engine_type}'. "
+                                f"Proteção de motor acionada: o payload '{os.path.basename(target_file)}' "
+                                f"parece ser '{detected_engine}', mas a conexão selecionada é '{engine_type}'. "
                                 "Restore abortado antes do Safety Backup."
                             )
-
+ 
                         if engine_type == "MongoDB":
                             driver = MongoBackupEngine(
                                 host=conn_cfg['host'], port=conn_cfg['port'],
@@ -272,10 +273,10 @@ class Orchestrator:
                         
                         try:
                             driver.execute_backup(safety_bak_path)
-                            self.db_manager.log_event(f"{conn_name} / {target_db}", "SUCESSO", 0, f"SAFETY BACKUP ({engine_type})", f"CÃ³pia salva em {safety_bak_path}")
+                            self.db_manager.log_event(f"{conn_name} / {target_db}", "SUCESSO", 0, f"SAFETY BACKUP ({engine_type})", f"Cópia salva em {safety_bak_path}")
                         except Exception as sf_err:
-                            self.db_manager.log_event(f"{conn_name} / {target_db}", "FALHA CRÃTICA", 0, f"SAFETY BACKUP FAILED ({engine_type})", str(sf_err))
-                            raise Exception(f"Falha ao gerar Safety Backup preventivo. O Restore foi abortado por seguranÃ§a. Erro: {str(sf_err)}")
+                            self.db_manager.log_event(f"{conn_name} / {target_db}", "FALHA CRÍTICA", 0, f"SAFETY BACKUP FAILED ({engine_type})", str(sf_err))
+                            raise Exception(f"Falha ao gerar Safety Backup preventivo. O Restore foi abortado por segurança. Erro: {str(sf_err)}")
                             
                         self._change_state("PROGRESS", f"[{conn_name}] Injetando dados do Restore ({engine_type}) no banco '{target_db}'...")
                         driver.execute_restore(target_file)
@@ -286,20 +287,20 @@ class Orchestrator:
                         errors_count += 1
                         import traceback
                         error_msg = f"{str(loop_e)}\n\nTraceback:\n{traceback.format_exc()}"
-                        self.db_manager.log_event(f"{conn_name} / {target_db}", "FALHA CRÃTICA", 0, f"RESTORE FAILED ({engine_type})", error_msg)
+                        self.db_manager.log_event(f"{conn_name} / {target_db}", "FALHA CRÍTICA", 0, f"RESTORE FAILED ({engine_type})", error_msg)
                         self._change_state("ERROR", f"Falha no Restore de {target_db}: {str(loop_e)}")
                         import time; time.sleep(2)
-
+ 
                 if errors_count == 0:
-                    self._change_state("STANDBY", "RestauraÃ§Ã£o Completa Finalizada com sucesso.")
+                    self._change_state("STANDBY", "Restauração Completa Finalizada com sucesso.")
                 else:
-                    self._change_state("ERROR", f"RestauraÃ§Ã£o finalizada com {errors_count} erro(s).")
+                    self._change_state("ERROR", f"Restauração finalizada com {errors_count} erro(s).")
                     
             except Exception as e:
                 import traceback
                 error_msg = f"{str(e)}\n\nTraceback:\n{traceback.format_exc()}"
-                self.db_manager.log_event(conn_name, "FALHA CRÃTICA", 0, "RESTORE FAILED", error_msg)
-                self._change_state("ERROR", f"Falha CrÃ­tica no Restore: {str(e)}")
+                self.db_manager.log_event(conn_name, "FALHA CRÍTICA", 0, "RESTORE FAILED", error_msg)
+                self._change_state("ERROR", f"Falha Crítica no Restore: {str(e)}")
                 import time; time.sleep(2)
             finally:
                 if extracted_baks:
@@ -309,5 +310,119 @@ class Orchestrator:
                             except: pass
                 self._change_state("STANDBY", "Sistema operante.")
                 self.run_mutex.release()
-
+ 
         threading.Thread(target=task, daemon=True, name="RestorePipelineTask").start()
+
+    def execute_file_backup(self, sources: list, destinations: list, backup_type: str = "full", profile_name: str = "files", compression_level: int = 15, retention_config: dict = None, is_manual: bool = False):
+        """Executa a rotina de backup de arquivos físicos em segundo plano, respeitando bloqueios."""
+        def task():
+            if not self.run_mutex.acquire(blocking=not is_manual):
+                if is_manual:
+                    self._change_state("ERROR", "Mutex Block: Outra transação I/O está bloqueando o acesso.")
+                return
+
+            conn_start_time = time.time()
+            self._change_state("PROGRESS", f"Iniciando backup de arquivos ({backup_type.upper()})...")
+            
+            try:
+                from src.drivers.file_backup import FileBackupEngine
+                engine = FileBackupEngine()
+                
+                final_paths = engine.execute_backup(
+                    sources=sources,
+                    destinations=destinations,
+                    backup_type=backup_type,
+                    profile_name=profile_name,
+                    compression_level=compression_level
+                )
+                
+                if not final_paths:
+                    raise Exception("Nenhum destino de armazenamento válido ou acessível.")
+
+                file_size = os.path.getsize(final_paths[0])
+                elapsed = time.time() - conn_start_time
+                elapsed_str = self._format_elapsed(elapsed)
+                
+                self.db_manager.log_event(
+                    f"Arquivos ({profile_name})",
+                    "SUCESSO",
+                    file_size,
+                    f"PASS (FILES)",
+                    f"Backup {backup_type.upper()} gerado com sucesso | Tempo: {elapsed_str}"
+                )
+                
+                if retention_config:
+                    self._change_state("PROGRESS", f"[{profile_name}] Varrendo Expurgos de Arquivos...")
+                    from src.core.scheduler import RetentionEngine
+                    ret_eng = RetentionEngine()
+                    for dest in destinations:
+                        ret_eng.apply_file_retention(dest, profile_name, retention_config)
+
+                self._change_state("STANDBY", "Backup de arquivos finalizado com sucesso.")
+                
+            except Exception as e:
+                import traceback
+                elapsed = time.time() - conn_start_time
+                elapsed_str = self._format_elapsed(elapsed)
+                error_msg = f"{str(e)}\n\nTempo decorrido: {elapsed_str}\n\nTraceback:\n{traceback.format_exc()}"
+                
+                self.db_manager.log_event(
+                    f"Arquivos ({profile_name})",
+                    "FALHA CRÍTICA",
+                    0,
+                    f"FAILED (FILES)",
+                    error_msg
+                )
+                self._change_state("ERROR", f"Falha no backup de arquivos: {str(e)}")
+            finally:
+                self.run_mutex.release()
+
+        threading.Thread(target=task, daemon=True, name="FileBackupTask").start()
+
+    def execute_file_restore(self, target_package_path: str, packages_dir: str, destination_dir: str):
+        """Executa a restauração sequencial (DR) em segundo plano."""
+        def task():
+            if not self.run_mutex.acquire(blocking=False):
+                self._change_state("ERROR", "Mutex Block: Outra transação I/O está bloqueando o acesso.")
+                return
+
+            self._change_state("PROGRESS", "Iniciando restauração de arquivos...")
+            pkg_name = os.path.basename(target_package_path)
+            
+            try:
+                from src.drivers.file_backup import FileBackupEngine
+                engine = FileBackupEngine()
+                
+                engine.execute_restore(
+                    target_package_path=target_package_path,
+                    packages_dir=packages_dir,
+                    destination_dir=destination_dir,
+                    status_callback=self._change_state
+                )
+                
+                self.db_manager.log_event(
+                    "Restauração de Arquivos",
+                    "SUCESSO",
+                    0,
+                    "RESTORE (FILES)",
+                    f"Restaurado até o pacote {pkg_name} com sucesso."
+                )
+                self._change_state("STANDBY", "Restauração de arquivos finalizada com sucesso.")
+                
+            except Exception as e:
+                import traceback
+                error_msg = f"{str(e)}\n\nTraceback:\n{traceback.format_exc()}"
+                
+                self.db_manager.log_event(
+                    "Restauração de Arquivos",
+                    "FALHA CRÍTICA",
+                    0,
+                    "RESTORE FAILED (FILES)",
+                    error_msg
+                )
+                self._change_state("ERROR", f"Falha na restauração de arquivos: {str(e)}")
+            finally:
+                self.run_mutex.release()
+
+        threading.Thread(target=task, daemon=True, name="FileRestoreTask").start()
+
