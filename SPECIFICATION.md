@@ -19,10 +19,12 @@ A interface deve ser construída em `CustomTkinter`, responsiva, com visual limp
 
 ### 3.1. Aba: "Backup (Dashboard)"
 - **Critério 1:** Card de **Status Global** posicionado no topo com `wraplength` para quebra automática de textos longos, sem ocultar informações.
-- **Critério 2:** Dashboard visual com cards de origem e destino. O card de origem lista **verticalmente** os bancos de dados configurados quando há mais de um, evitando ocultação de nomes.
-- **Critério 3:** Deve conter os controles interativos primários: "Executar Manualmente", "Restaurar" e "Exibir Logs".
-- **Critério 4:** Indicador evidente informando data/hora do "Próximo Backup Agendado".
-- **Critério 5 (Cronômetro):** O sistema registra o tempo de execução (ex: `2m 35s`) de cada ciclo de backup nos logs de auditoria, permitindo análise de performance.
+- **Critério 2:** Dashboard repaginado com **4 Cards de KPI** em tempo real: Espaço Consolidado Armazenado, Taxa de Sucesso (baseada no histórico local SQLite de auditoria), Perfis Cadastrados ativos e Status de integridade do Core.
+- **Critério 3:** Grafo Dinâmico de **Topologia de Fluxo de Dados** que representa a conexão ativa conectando graficamente a Origem Ativa (motores ou diretórios), o Tubo do Core Poneglyph e os Destinos Blindados do perfil em tempo real.
+- **Critério 4:** Auditoria Visual de **Eventos de Segurança** integrada na base do Dashboard exibindo os 3 logs mais recentes com badges coloridos e estilizados de status (ex: `[SUCESSO]`, `[FALHA CRÍTICA]`).
+- **Critério 5:** Proteção contra Cliques Múltiplos e Concorrência de I/O: Bloqueia reativamente todos os botões de execução manual, restore e expurgo na interface sempre que o Orquestrador assume o estado de `PROGRESS`.
+- **Critério 6 (Cronômetro):** O sistema registra o tempo de execução (ex: `2m 35s`) de cada ciclo de backup nos logs de auditoria, permitindo análise de performance.
+- **Critério 7 (Auto-salvamento Globais):** A aba de Configurações Globais adota um modelo reativo ("Salvar alterações automaticamente ao alterar") que persiste as modificações no arquivo `config.json` e ajusta os atalhos de inicialização oculta do Windows em tempo real de forma assíncrona, eliminando a necessidade de botões manuais de salvar.
 
 ### 3.2. Aba: "Conexões/Drivers"
 - **Critério 1:** Formulário de credenciais com campos organizados linearmente (Perfil, Host, Porta, Usuário, Senha, Instância e Bancos).

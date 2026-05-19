@@ -53,6 +53,10 @@ Abaixo estão enumeradas as frentes de trabalho para a construção sistêmica s
 - [x] **8.6 Provisionamento Silencioso de Drivers:** Implementar o `ODBCDriverInstaller` para detecção inteligente de driver ODBC 18 e execução silenciosa de MSI x86/x64 no boot.
 - [x] **8.7 Validação Pre-flight de Socket TCP:** Introduzir checagem instantânea de socket de 2s para conexões MS SQL Server para evitar timeouts acumulativos e travamentos de UI.
 - [x] **8.8 Script de Instalação InnoSetup:** Desenvolver script de geração do instalador unificado (.iss) com suporte a portabilidade, startup furtivo e limpeza robusta na desinstalação.
+- [x] **8.9 Dashboard Repaginado de Alta Fidelidade (Rich Aesthetics):** Central de comando contendo 4 cards de KPIs dinâmicos em tempo real (Armazenamento consolidado, Taxa de sucesso real de logs, Perfis ativos, Status do Core) e Grafo Dinâmico de Topologia de Fluxo de Dados (Origem Ativa, Tubo Shield com status de processamento e Destinos).
+- [x] **8.10 Auditoria Visual de Eventos de Segurança:** Painel de auditoria integrado que exibe os 3 logs mais recentes com badges coloridos e estilizados de status (`[SUCESSO]`, `[FALHA]`, etc.) na base do Dashboard.
+- [x] **8.11 Proteção Anti-Cliques e Concorrência (Debouncing):** Bloqueio total e reativo dos botões de execução manual de backup, restore e expurgo de expurgos enquanto uma transação I/O ativa está em andamento (no estado `PROGRESS`).
+- [x] **8.12 Auto-salvamento Globais Reativo:** Introdução do modelo de auto-salvamento para Switches de configurações globais reativos que persistem as modificações em `config.json` e ajustam atalhos de inicialização em tempo real de forma assíncrona, eliminando botões manuais obsoletos.
 
 ## Fase 9: Blindagem de Restore e Metadados de Pacote
 - [x] **9.1 Safety Backup em diretório público:** Alterar a rotina preventiva de Restore para gravar em `C:\Users\Public\PoneglyphTemp\SafetyBackups`, evitando falhas de permissão em `Program Files` quando o arquivo é criado pelo serviço do SQL Server.

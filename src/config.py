@@ -19,7 +19,7 @@ class ConfigManager:
             "destinations": ["C:\\Backups\\Poneglyph"],
             "connections": [
                 {
-                    "name": "Banco_Producao_Local",
+                    "name": "Conexao_Padrao",
                     "host": "localhost",
                     "port": 1433,
                     "instance": "",

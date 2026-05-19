@@ -199,7 +199,7 @@ class App(ctk.CTk):
         btn_github = ctk.CTkButton(version_frame, text=" GitHub", image=self._load_icon("github.png", (16,16)), fg_color="transparent", text_color="#9CA3AF", hover_color="#09346E", font=ctk.CTkFont(size=12), width=100, command=lambda: os.system("start https://github.com/MarcosOtilio/Poneglyph-Backup"))
         btn_github.pack(pady=5)
         
-        ctk.CTkLabel(version_frame, text="Versão 2.1.0 (Enterprise)", font=ctk.CTkFont(size=10), text_color="#6B7280").pack()
+        ctk.CTkLabel(version_frame, text="Versão 2.2.0 (Enterprise)", font=ctk.CTkFont(size=10), text_color="#6B7280").pack()
         
         # 2. Main Content Area
         self.main_container = ctk.CTkFrame(self, fg_color=("#F2F4F7", "#1E1E1E"), corner_radius=0)
@@ -290,36 +290,6 @@ class App(ctk.CTk):
         self.config_mgr.save_config(cfg)
 
     def _build_view_backup(self):
-        flow_center = ctk.CTkFrame(self.view_backup, fg_color="transparent")
-        flow_center.place(relx=0.5, rely=0.45, anchor="center")
-        
-        card_src = ctk.CTkFrame(flow_center, fg_color=("#FFFFFF", "#2B2B2B"), width=240, height=260, corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
-        card_src.pack_propagate(False)
-        card_src.grid(row=0, column=0, padx=20)
-        ctk.CTkLabel(card_src, text="", image=self._load_icon("source.png", (70, 70))).pack(pady=(30, 10))
-        self.lbl_src_title = ctk.CTkLabel(card_src, text="Entire PC", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#111827", "#F9FAFB"), wraplength=210, justify="center")
-        self.lbl_src_title.pack(padx=10)
-        
-        lbl_conn = ctk.CTkLabel(flow_center, text="· · · · ·  ( ℹ )  · · · · ·", font=ctk.CTkFont(size=30, weight="bold"), text_color=("#3B82F6", "#60A5FA"))
-        lbl_conn.grid(row=0, column=1)
-        
-        card_dest = ctk.CTkFrame(flow_center, fg_color=("#FFFFFF", "#2B2B2B"), width=240, height=260, corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
-        card_dest.pack_propagate(False)
-        card_dest.grid(row=0, column=2, padx=20)
-        ctk.CTkLabel(card_dest, text="", image=self._load_icon("dest.png", (70, 70))).pack(pady=(50, 10))
-        self.lbl_dest_title = ctk.CTkLabel(card_dest, text="Backups salvo em", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#111827", "#F9FAFB"))
-        self.lbl_dest_title.pack()
-        self.lbl_dest_sub = ctk.CTkLabel(card_dest, text="Destinos mapeados", text_color=("#6B7280", "#9CA3AF"))
-        self.lbl_dest_sub.pack()
-
-        footer = ctk.CTkFrame(self.view_backup, fg_color="transparent")
-        footer.pack(side="bottom", fill="x")
-        
-        ctk.CTkFrame(footer, height=1, fg_color=("#E5E7EB", "#374151")).pack(side="top", fill="x", pady=(0, 15))
-        
-        self.lbl_next_run = ctk.CTkLabel(footer, text="Next backup: Not scheduled", font=ctk.CTkFont(size=14), text_color=("#6B7280", "#9CA3AF"))
-        self.lbl_next_run.pack(side="left", padx=10)
-
         # Card de Status Global no topo da aba Backup
         status_card = ctk.CTkFrame(self.view_backup, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=8, border_width=1, border_color=("#E5E7EB", "#374151"))
         status_card.pack(side="top", fill="x", pady=(0, 10))
@@ -327,15 +297,106 @@ class App(ctk.CTk):
         self.lbl_status = ctk.CTkLabel(status_card, text="STANDBY", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#2ECC71", "#2ECC71"), wraplength=600, justify="left")
         self.lbl_status.pack(side="left", fill="x", expand=True, padx=5, pady=10)
 
+        # KPI Bar (4 Cards)
+        self.kpi_bar = ctk.CTkFrame(self.view_backup, fg_color="transparent")
+        self.kpi_bar.pack(side="top", fill="x", pady=(10, 15))
+        self.kpi_bar.grid_columnconfigure((0, 1, 2, 3), weight=1, uniform="kpi")
+        
+        # 1. Armazenamento Card
+        self.card_storage = ctk.CTkFrame(self.kpi_bar, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=10, border_width=1, border_color=("#E5E7EB", "#374151"))
+        self.card_storage.grid(row=0, column=0, padx=5, sticky="nsew")
+        ctk.CTkLabel(self.card_storage, text="Total Armazenado", font=ctk.CTkFont(size=11, weight="bold"), text_color=("#6B7280", "#9CA3AF")).pack(pady=(10, 2))
+        self.lbl_kpi_storage = ctk.CTkLabel(self.card_storage, text="0.00 MB", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#3B82F6", "#60A5FA"))
+        self.lbl_kpi_storage.pack(pady=(0, 10))
+        
+        # 2. Taxa de Sucesso Card
+        self.card_success = ctk.CTkFrame(self.kpi_bar, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=10, border_width=1, border_color=("#E5E7EB", "#374151"))
+        self.card_success.grid(row=0, column=1, padx=5, sticky="nsew")
+        ctk.CTkLabel(self.card_success, text="Taxa de Sucesso", font=ctk.CTkFont(size=11, weight="bold"), text_color=("#6B7280", "#9CA3AF")).pack(pady=(10, 2))
+        self.lbl_kpi_success = ctk.CTkLabel(self.card_success, text="100%", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#2ECC71", "#2ECC71"))
+        self.lbl_kpi_success.pack(pady=(0, 10))
+        
+        # 3. Conexões Ativas Card
+        self.card_conns = ctk.CTkFrame(self.kpi_bar, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=10, border_width=1, border_color=("#E5E7EB", "#374151"))
+        self.card_conns.grid(row=0, column=2, padx=5, sticky="nsew")
+        ctk.CTkLabel(self.card_conns, text="Perfis Ativos", font=ctk.CTkFont(size=11, weight="bold"), text_color=("#6B7280", "#9CA3AF")).pack(pady=(10, 2))
+        self.lbl_kpi_conns = ctk.CTkLabel(self.card_conns, text="0 Perfis", font=ctk.CTkFont(size=18, weight="bold"), text_color=("#F59E0B", "#FCD34D"))
+        self.lbl_kpi_conns.pack(pady=(0, 10))
+        
+        # 4. Status Integridade Card
+        self.card_health = ctk.CTkFrame(self.kpi_bar, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=10, border_width=1, border_color=("#E5E7EB", "#374151"))
+        self.card_health.grid(row=0, column=3, padx=5, sticky="nsew")
+        ctk.CTkLabel(self.card_health, text="Status do Core", font=ctk.CTkFont(size=11, weight="bold"), text_color=("#6B7280", "#9CA3AF")).pack(pady=(10, 2))
+        self.lbl_kpi_health = ctk.CTkLabel(self.card_health, text="PROTEGIDO", font=ctk.CTkFont(size=15, weight="bold"), text_color=("#2ECC71", "#2ECC71"))
+        self.lbl_kpi_health.pack(pady=(0, 10))
+
+        # Central Data Flow / Topology Map
+        self.flow_center = ctk.CTkFrame(self.view_backup, fg_color="transparent")
+        self.flow_center.pack(fill="x", expand=True, pady=(15, 15))
+        self.flow_center.grid_columnconfigure((0, 1, 2), weight=1)
+        
+        # 1. Source Connection Info Card (Left)
+        self.card_src = ctk.CTkFrame(self.flow_center, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"), height=160)
+        self.card_src.pack_propagate(False)
+        self.card_src.grid(row=0, column=0, padx=10, sticky="nsew")
+        ctk.CTkLabel(self.card_src, text="", image=self._load_icon("source.png", (45, 45))).pack(pady=(15, 2))
+        self.lbl_src_title = ctk.CTkLabel(self.card_src, text="Origem Ativa", font=ctk.CTkFont(size=13, weight="bold"), text_color=("#111827", "#F9FAFB"))
+        self.lbl_src_title.pack()
+        self.lbl_src_details = ctk.CTkLabel(self.card_src, text="Carregando...", font=ctk.CTkFont(size=11), text_color=("#6B7280", "#9CA3AF"))
+        self.lbl_src_details.pack(pady=3)
+        
+        # 2. Connection Pipe (Middle Shield)
+        self.pipe_frame = ctk.CTkFrame(self.flow_center, fg_color="transparent")
+        self.pipe_frame.grid(row=0, column=1, sticky="nsew")
+        self.lbl_shield_icon = ctk.CTkLabel(self.pipe_frame, text="", image=self._load_icon("force.png", (40, 40)))
+        self.lbl_shield_icon.pack(expand=True, pady=(15, 2))
+        self.lbl_pipe_status = ctk.CTkLabel(self.pipe_frame, text="· · ·  CORE ACTIVE  · · ·", font=ctk.CTkFont(size=12, weight="bold"), text_color=("#3B82F6", "#60A5FA"))
+        self.lbl_pipe_status.pack(pady=(0, 10))
+        
+        # 3. Destination Card (Right)
+        self.card_dest = ctk.CTkFrame(self.flow_center, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"), height=160)
+        self.card_dest.pack_propagate(False)
+        self.card_dest.grid(row=0, column=2, padx=10, sticky="nsew")
+        ctk.CTkLabel(self.card_dest, text="", image=self._load_icon("dest.png", (45, 45))).pack(pady=(15, 2))
+        self.lbl_dest_title = ctk.CTkLabel(self.card_dest, text="Destino Blindado", font=ctk.CTkFont(size=13, weight="bold"), text_color=("#111827", "#F9FAFB"))
+        self.lbl_dest_title.pack()
+        self.lbl_dest_desc = ctk.CTkLabel(self.card_dest, text="Carregando...", font=ctk.CTkFont(size=11), text_color=("#6B7280", "#9CA3AF"), wraplength=210, justify="center")
+        self.lbl_dest_desc.pack(pady=3)
+
+        # Lower Section: Activity & Auditoria
+        self.bottom_grid = ctk.CTkFrame(self.view_backup, fg_color="transparent")
+        self.bottom_grid.pack(side="bottom", fill="x", pady=(15, 0))
+        self.bottom_grid.grid_columnconfigure((0, 1), weight=1, uniform="bottom")
+        
+        # Col 1: Ultimos Eventos Recentes
+        self.card_events = ctk.CTkFrame(self.bottom_grid, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"), height=150)
+        self.card_events.pack_propagate(False)
+        self.card_events.grid(row=0, column=0, padx=5, sticky="nsew")
+        ctk.CTkLabel(self.card_events, text="Últimos Eventos de Auditoria", font=ctk.CTkFont(size=12, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", padx=15, pady=(8, 2))
+        
+        self.frame_events_list = ctk.CTkFrame(self.card_events, fg_color="transparent")
+        self.frame_events_list.pack(fill="both", expand=True, padx=15, pady=5)
+        self.lbl_no_events = ctk.CTkLabel(self.frame_events_list, text="Sem atividades recentes gravadas.", font=ctk.CTkFont(size=12), text_color=("#6B7280", "#9CA3AF"))
+        self.lbl_no_events.pack(pady=15)
+        
+        # Col 2: Informações de Próxima Execução e Métricas
+        self.card_next = ctk.CTkFrame(self.bottom_grid, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"), height=150)
+        self.card_next.pack_propagate(False)
+        self.card_next.grid(row=0, column=1, padx=5, sticky="nsew")
+        ctk.CTkLabel(self.card_next, text="Próximas Atividades & Agendamentos", font=ctk.CTkFont(size=12, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", padx=15, pady=(8, 2))
+        
+        self.lbl_next_run = ctk.CTkLabel(self.card_next, text="Next backup: Not scheduled", font=ctk.CTkFont(size=13, weight="bold"), text_color=("#6B7280", "#9CA3AF"))
+        self.lbl_next_run.pack(anchor="w", padx=20, pady=8)
+        
+        self.lbl_compression_ratio = ctk.CTkLabel(self.card_next, text="Mecanismo de Compressão: Zstandard Ativo", font=ctk.CTkFont(size=11), text_color=("#6B7280", "#9CA3AF"))
+        self.lbl_compression_ratio.pack(anchor="w", padx=20, pady=2)
+
     def _build_view_settings(self):
         action_bar = ctk.CTkFrame(self.view_settings, fg_color="transparent")
         action_bar.pack(side="bottom", fill="x", pady=20)
         
         self.btn_test = ctk.CTkButton(action_bar, text="Testar Conexão", image=self._load_icon("test.png", (20,20)), compound="left", font=ctk.CTkFont(size=14, weight="bold"), fg_color="transparent", text_color=("#F59E0B", "#FCD34D"), border_color=("#F59E0B", "#FCD34D"), border_width=2, hover_color=("#FEF3C7", "#78350F"), command=self.action_test_connection, height=40)
         self.btn_test.pack(side="left", padx=(0, 10))
-        
-        self.btn_gfs_manual = ctk.CTkButton(action_bar, text="Forçar Expurgo", image=self._load_icon("force.png", (20,20)), compound="left", font=ctk.CTkFont(size=14, weight="bold"), fg_color="transparent", text_color=("#E67E22", "#F39C12"), border_color=("#E67E22", "#F39C12"), border_width=2, hover_color=("#FEF3C7", "#78350F"), command=self.action_manual_gfs, height=40)
-        self.btn_gfs_manual.pack(side="left")
         
         self.btn_save_conn = ctk.CTkButton(action_bar, text="Salvar Configuração", fg_color=("#3B82F6", "#3B82F6"), hover_color=("#2563EB", "#2563EB"), text_color="white", command=self.save_connections, height=40)
         self.btn_save_conn.pack(side="right", padx=(10, 0))
@@ -451,6 +512,15 @@ class App(ctk.CTk):
         ctk.CTkLabel(self.frame_gfs, text="Mensais:").grid(row=3, column=0, sticky="e", padx=5, pady=2)
         self.entry_monthly = ctk.CTkEntry(self.frame_gfs, width=60, justify="center", fg_color=("#F9FAFB", "#374151"), border_width=1, border_color=("#D1D5DB", "#4B5563"))
         self.entry_monthly.grid(row=3, column=1)
+        
+        self.btn_gfs_manual = ctk.CTkButton(
+            col2, text="Forçar Expurgo de Backups", image=self._load_icon("force.png", (20,20)), 
+            compound="left", font=ctk.CTkFont(size=13, weight="bold"), 
+            fg_color="transparent", text_color=("#E67E22", "#F39C12"), 
+            border_color=("#E67E22", "#F39C12"), border_width=2, 
+            hover_color=("#FEF3C7", "#78350F"), command=self.action_manual_gfs, height=35
+        )
+        self.btn_gfs_manual.pack(anchor="w", pady=(10, 5))
         
         ctk.CTkLabel(col2, text="Cronograma de backup Automático", font=ctk.CTkFont(size=14, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(15, 5))
         
@@ -571,27 +641,38 @@ class App(ctk.CTk):
         frame_startup = ctk.CTkFrame(col1, fg_color="transparent")
         frame_startup.pack(fill="x", pady=10)
         
-        self.switch_startup_windows = ctk.CTkSwitch(frame_startup, text="Iniciar automaticamente com o Windows (Inicialização Oculta)", progress_color="#3B82F6", font=ctk.CTkFont(size=14))
+        self.switch_startup_windows = ctk.CTkSwitch(frame_startup, text="Iniciar automaticamente com o Windows (Inicialização Oculta)", progress_color="#3B82F6", font=ctk.CTkFont(size=14), command=self.on_setting_changed)
         self.switch_startup_windows.pack(anchor="w", pady=5)
         if self.config_mgr.get("start_with_windows", True): self.switch_startup_windows.select()
         
-        self.switch_startup_minimized = ctk.CTkSwitch(frame_startup, text="Iniciar Minimizado na Bandeja (System Tray)", progress_color="#3B82F6", font=ctk.CTkFont(size=14))
+        self.switch_startup_minimized = ctk.CTkSwitch(frame_startup, text="Iniciar Minimizado na Bandeja (System Tray)", progress_color="#3B82F6", font=ctk.CTkFont(size=14), command=self.on_setting_changed)
         self.switch_startup_minimized.pack(anchor="w", pady=5)
         if self.config_mgr.get("start_minimized", False): self.switch_startup_minimized.select()
         
-        # Save Button
-        action_bar = ctk.CTkFrame(self.view_config, fg_color="transparent")
-        action_bar.pack(side="bottom", fill="x", pady=20)
-        
-        self.btn_save_global = ctk.CTkButton(action_bar, text="Salvar Alterações", fg_color=("#3B82F6", "#3B82F6"), hover_color=("#2563EB", "#2563EB"), text_color="white", command=self.save_global_configs, height=40)
-        self.btn_save_global.pack(side="right")
+        self.switch_autosave = ctk.CTkSwitch(frame_startup, text="Salvar alterações automaticamente ao alterar", progress_color="#3B82F6", font=ctk.CTkFont(size=14), command=self.on_setting_changed)
+        self.switch_autosave.pack(anchor="w", pady=5)
+        if self.config_mgr.get("autosave_settings", True): self.switch_autosave.select()
 
-    def save_global_configs(self):
+    def on_setting_changed(self):
         cfg = self.config_mgr.current_config
-        cfg["start_with_windows"] = bool(self.switch_startup_windows.get())
-        cfg["start_minimized"] = bool(self.switch_startup_minimized.get())
-        self.config_mgr.save_config(cfg)
-        messagebox.showinfo("Sucesso", "Configurações Globais salvas com sucesso!")
+        is_autosave = bool(self.switch_autosave.get())
+        cfg["autosave_settings"] = is_autosave
+        
+        if is_autosave:
+            cfg["start_with_windows"] = bool(self.switch_startup_windows.get())
+            cfg["start_minimized"] = bool(self.switch_startup_minimized.get())
+            self.config_mgr.save_config(cfg)
+            
+            # Atualiza diretrizes de Startup no Windows
+            try:
+                from src.core.startup import StartupManager
+                StartupManager().install_startup_shortcut()
+            except Exception as e:
+                import logging
+                logging.error(f"Erro ao atualizar atalho de inicialização: {e}")
+        else:
+            # Apenas salva a própria preferência do autosave desativado
+            self.config_mgr.save_config(cfg)
 
     def _build_view_file_backup(self):
         """Constrói a interface para a nova aba de Backup e Restauração de Arquivos."""
@@ -599,12 +680,26 @@ class App(ctk.CTk):
         action_bar = ctk.CTkFrame(self.view_file_backup, fg_color="transparent")
         action_bar.pack(side="bottom", fill="x", pady=20)
         
-        self.btn_run_file_backup = ctk.CTkButton(
-            action_bar, text="Executar Backup", fg_color=("#3B82F6", "#3B82F6"),
+        self.btn_save_file_settings = ctk.CTkButton(
+            action_bar, text="Salvar Configurações", fg_color=("#3B82F6", "#3B82F6"),
             hover_color=("#2563EB", "#2563EB"), text_color="white",
-            command=self.action_run_file_backup, height=40, font=ctk.CTkFont(size=14, weight="bold")
+            command=self.save_file_backup_settings, height=40, font=ctk.CTkFont(size=14, weight="bold")
         )
-        self.btn_run_file_backup.pack(side="right", padx=(10, 0))
+        self.btn_save_file_settings.pack(side="right", padx=(10, 0))
+        
+        self.btn_run_file_backup_inc = ctk.CTkButton(
+            action_bar, text="Backup Incremental", fg_color=("#3B82F6", "#3B82F6"),
+            hover_color=("#2563EB", "#2563EB"), text_color="white",
+            command=lambda: self.action_run_file_backup("incremental"), height=40, font=ctk.CTkFont(size=14, weight="bold")
+        )
+        self.btn_run_file_backup_inc.pack(side="right", padx=(10, 0))
+        
+        self.btn_run_file_backup_full = ctk.CTkButton(
+            action_bar, text="Backup Full", fg_color=("#10B981", "#10B981"),
+            hover_color=("#059669", "#059669"), text_color="white",
+            command=lambda: self.action_run_file_backup("full"), height=40, font=ctk.CTkFont(size=14, weight="bold")
+        )
+        self.btn_run_file_backup_full.pack(side="right", padx=(10, 0))
         
         self.btn_restore_files = ctk.CTkButton(
             action_bar, text="Restaurar Arquivos", fg_color="transparent",
@@ -613,15 +708,6 @@ class App(ctk.CTk):
             command=self.action_restore_files_point, height=40, font=ctk.CTkFont(size=14, weight="bold")
         )
         self.btn_restore_files.pack(side="right")
-        
-        # Save settings button
-        self.btn_save_file_settings = ctk.CTkButton(
-            action_bar, text="Salvar Configurações", fg_color="transparent",
-            text_color=("#10B981", "#34D399"), border_color=("#10B981", "#34D399"),
-            border_width=2, hover_color=("#ECFDF5", "#064E3B"),
-            command=self.save_file_backup_settings, height=40, font=ctk.CTkFont(size=14, weight="bold")
-        )
-        self.btn_save_file_settings.pack(side="left")
 
         # Scrollable container card
         card = ctk.CTkScrollableFrame(self.view_file_backup, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=12, border_width=1, border_color=("#E5E7EB", "#374151"))
@@ -865,7 +951,7 @@ class App(ctk.CTk):
         messagebox.showinfo("Sucesso", "Configurações de Backup de Arquivos salvas no Perfil ativo!")
         return True
 
-    def action_run_file_backup(self):
+    def action_run_file_backup(self, backup_type="incremental"):
         if not self.save_file_backup_settings():
             return
             
@@ -884,7 +970,7 @@ class App(ctk.CTk):
         self.orchestrator.execute_file_backup(
             sources=sources,
             destinations=dests,
-            backup_type="incremental",
+            backup_type=backup_type,
             profile_name=profile_name,
             compression_level=zstd_level,
             retention_config=settings,
@@ -1227,11 +1313,31 @@ class App(ctk.CTk):
         self.entry_timeout.delete(0, 'end'); self.entry_timeout.insert(0, str(conn.get("timeout", 3600)))
         self._on_retention_mode_change(self.retention_mode.get())
         
-        # Update Diagram
-        raw_db = conn.get("database", "Banco Desconhecido")
-        dbs = [d.strip() for d in raw_db.split(",") if d.strip()]
-        self.lbl_src_title.configure(text="\n".join(dbs) if dbs else "Banco Desconhecido")
-        self.lbl_dest_sub.configure(text=f"{len(conn.get('destinations', []))} Destinos DB / {len(file_cfg.get('destinations', []))} Destinos Arq")
+        # Atualiza os detalhes de Origem e Destino do Dashboard dinamicamente
+        src_text = []
+        if conn.get("db_backup_enabled", True):
+            src_text.append(conn.get("engine", "SQL Server"))
+        if conn.get("file_backup", {}).get("enabled", True):
+            src_text.append("Arquivos")
+        src_details = " + ".join(src_text) if src_text else "Nenhuma Origem Habilitada"
+        if hasattr(self, 'lbl_src_details') and self.lbl_src_details:
+            self.lbl_src_details.configure(text=src_details)
+            
+        dests = []
+        if conn.get("db_backup_enabled", True):
+            dests.extend(conn.get("destinations", []))
+        if conn.get("file_backup", {}).get("enabled", True):
+            dests.extend(conn.get("file_backup", {}).get("destinations", []))
+            
+        unique_dests = []
+        for d in dests:
+            if d not in unique_dests: unique_dests.append(d)
+        dest_desc = ", ".join(unique_dests) if unique_dests else "Nenhum Destino Habilitado"
+        if hasattr(self, 'lbl_dest_desc') and self.lbl_dest_desc:
+            self.lbl_dest_desc.configure(text=dest_desc)
+            
+        # Atualiza a telemetria do Dashboard
+        self._update_telemetry()
 
     def action_fetch_databases(self):
         self.btn_fetch_dbs.configure(state="disabled")
@@ -1484,6 +1590,31 @@ class App(ctk.CTk):
             color = "#2ECC71" if state == "STANDBY" else "dodgerblue" if state == "PROGRESS" else "#E74C3C"
             self.lbl_status.configure(text=f"[{state}] {message[:80]}", text_color=color)
             if state in ["STANDBY", "ERROR"]: self.update_logs_grid()
+            
+            # Bloqueia/Desbloqueia botões de ação do backup para evitar cliques duplos e operações paralelas perigosas
+            btn_state = "disabled" if state == "PROGRESS" else "normal"
+            for btn_attr in ['btn_run_main', 'btn_run_file_backup_inc', 'btn_run_file_backup_full', 'btn_restore', 'btn_restore_files', 'btn_gfs_manual']:
+                if hasattr(self, btn_attr):
+                    btn = getattr(self, btn_attr)
+                    if btn:
+                        btn.configure(state=btn_state)
+                        
+            # Atualiza o Status do Core no Dashboard
+            if hasattr(self, 'lbl_kpi_health') and self.lbl_kpi_health:
+                if state == "PROGRESS":
+                    self.lbl_kpi_health.configure(text="EXECUTANDO", text_color="dodgerblue")
+                elif state == "ERROR":
+                    self.lbl_kpi_health.configure(text="ALERTA", text_color="#E74C3C")
+                else:
+                    self.lbl_kpi_health.configure(text="PROTEGIDO", text_color="#2ECC71")
+                    
+            # Atualiza o status do tubo de fluxo no Dashboard
+            if hasattr(self, 'lbl_pipe_status') and self.lbl_pipe_status:
+                if state == "PROGRESS":
+                    self.lbl_pipe_status.configure(text="· · ·  TRANSFERINDO DADOS  · · ·", text_color="dodgerblue")
+                else:
+                    self.lbl_pipe_status.configure(text="· · ·  CORE ACTIVE  · · ·", text_color=("#3B82F6", "#60A5FA"))
+                    
         self.after(0, safe_ui_update)
 
     def action_manual_backup(self):
@@ -1496,10 +1627,12 @@ class App(ctk.CTk):
         def task():
             success, msg = self._test_connection_logic()
             def safe_update():
-                self.btn_run_main.configure(text="Executar Agora", state="normal")
                 if not success:
+                    self.btn_run_main.configure(text="Executar Agora", state="normal")
                     messagebox.showerror("Falha de Comunicação", f"O banco de dados '{conn.get('database')}' não está acessível e o backup foi abortado.\n\nVerifique as credenciais ou se o servidor está online.")
                     return
+                # Se passou no teste, restaura o rótulo original e delega o bloqueio ("disabled") ao on_state_change
+                self.btn_run_main.configure(text="Executar Agora")
                 self.orchestrator.execute_backup_batch([conn], is_manual=True)
             self.after(0, safe_update)
             
@@ -1553,7 +1686,8 @@ class App(ctk.CTk):
     def _update_telemetry(self):
         total_bytes = 0
         all_schedules = []
-        for conn in self._get_connections_list():
+        connections = self._get_connections_list()
+        for conn in connections:
             # DB schedules and destinations
             if conn.get("db_backup_enabled", True):
                 all_schedules.extend(conn.get("schedules", []))
@@ -1571,10 +1705,79 @@ class App(ctk.CTk):
                         for f in os.listdir(dest):
                             if f.endswith(".pgb-files"): total_bytes += os.path.getsize(os.path.join(dest, f))
                             
-        self.lbl_storage.configure(text=f"{total_bytes / (1024**3):.2f} GB" if total_bytes > 1024**3 else f"{total_bytes / (1024**2):.2f} MB")
+        storage_str = f"{total_bytes / (1024**3):.2f} GB" if total_bytes > 1024**3 else f"{total_bytes / (1024**2):.2f} MB"
         
-        if not all_schedules: self.lbl_next_run.configure(text="Próximo backup: Desativado")
+        # Atualiza a KPI de Armazenamento
+        if hasattr(self, 'lbl_kpi_storage') and self.lbl_kpi_storage:
+            self.lbl_kpi_storage.configure(text=storage_str)
+            
+        # Atualiza a KPI de Perfis Cadastrados
+        if hasattr(self, 'lbl_kpi_conns') and self.lbl_kpi_conns:
+            self.lbl_kpi_conns.configure(text=f"{len(connections)} Perfis")
+            
+        # Calcula a Taxa de Sucesso baseada no histórico local
+        try:
+            logs = self.orchestrator.db_manager.get_logs()
+            total_logs = len(logs)
+            if total_logs > 0:
+                successes = sum(1 for l in logs if l.get("status") in ["SUCESSO", "PASS (FILES)"])
+                rate = (successes / total_logs) * 100
+                rate_str = f"{rate:.1f}%"
+            else:
+                rate_str = "100%"
+        except Exception:
+            rate_str = "100%"
+            
+        if hasattr(self, 'lbl_kpi_success') and self.lbl_kpi_success:
+            self.lbl_kpi_success.configure(text=rate_str)
+            
+        # Atualiza a listagem de últimos 3 eventos na UI do dashboard
+        self._update_dashboard_recent_events()
+            
+        if not all_schedules:
+            if hasattr(self, 'lbl_next_run') and self.lbl_next_run:
+                self.lbl_next_run.configure(text="Próximo backup: Desativado")
         else:
             current_time = datetime.now().strftime("%H:%M")
             future = [s for s in all_schedules if s > current_time]
-            self.lbl_next_run.configure(text=f"Próximo backup global: {sorted(future)[0] if future else sorted(all_schedules)[0]}")
+            next_run_str = f"Próximo backup global: {sorted(future)[0] if future else sorted(all_schedules)[0]}"
+            if hasattr(self, 'lbl_next_run') and self.lbl_next_run:
+                self.lbl_next_run.configure(text=next_run_str)
+
+    def _update_dashboard_recent_events(self):
+        if not hasattr(self, 'frame_events_list') or not self.frame_events_list:
+            return
+            
+        # Limpa widgets anteriores do container
+        for widget in self.frame_events_list.winfo_children():
+            widget.destroy()
+            
+        try:
+            logs = self.orchestrator.db_manager.get_logs()
+            recent = logs[:3] # Pega os 3 mais recentes
+        except Exception:
+            recent = []
+            
+        if not recent:
+            self.lbl_no_events = ctk.CTkLabel(self.frame_events_list, text="Sem atividades recentes gravadas.", font=ctk.CTkFont(size=12), text_color=("#6B7280", "#9CA3AF"))
+            self.lbl_no_events.pack(pady=15)
+            return
+            
+        for log in recent:
+            row = ctk.CTkFrame(self.frame_events_list, fg_color="transparent")
+            row.pack(fill="x", pady=2)
+            
+            status = log.get("status", "N/A")
+            is_success = status in ["SUCESSO", "PASS (FILES)", "TESTE CONEXÃO", "EXPURGO"]
+            badge_color = "#2ECC71" if is_success else "#E74C3C"
+            
+            lbl_badge = ctk.CTkLabel(row, text=f"[{status[:12]}]", font=ctk.CTkFont(size=10, weight="bold"), text_color=badge_color, width=90)
+            lbl_badge.pack(side="left", padx=(0, 10))
+            
+            db_name = log.get("database_name", "N/A")
+            lbl_name = ctk.CTkLabel(row, text=db_name[:25], font=ctk.CTkFont(size=11, weight="bold"), text_color=("#111827", "#F9FAFB"), anchor="w")
+            lbl_name.pack(side="left", fill="x", expand=True)
+            
+            ts = log.get("timestamp", "")
+            lbl_time = ctk.CTkLabel(row, text=ts[11:16] if len(ts) >= 16 else ts, font=ctk.CTkFont(size=11), text_color=("#6B7280", "#9CA3AF"))
+            lbl_time.pack(side="right", padx=(10, 0))

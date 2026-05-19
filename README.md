@@ -1,4 +1,4 @@
-# Poneglyph Backup 🏴‍☠️
+# Poneglyph Backup 
 
 [![License: MIT](https://shields.io)](https://opensource.org)
 [![Python: 3.8 (32-bit)](https://shields.io)](https://python.org)
@@ -34,6 +34,10 @@ O Poneglyph abstrai o uso do SQL Server ao realizar varreduras automatizadas nos
 - **Envelope Multi-Banco (TAR+ZSTD):** Consolidação de múltiplos dumps de bancos em um único contêiner TAR comprimido com **Zstandard (ZSTD)**, mascarado sob a extensão `.pgb`. O pacote inclui um manifesto interno (`PONEGLYPH-MANIFEST.json`) com motor, bancos e payloads, permitindo validações de restore antes de qualquer escrita no banco ativo.
 - **Furtividade no Boot (Stealth Startup):** Injeção em Registro (`HKCU\Run`) com suporte à Inicialização Oculta no System Tray de forma 100% autônoma.
 - **System Tray Inteligente:** Badge colorido (verde/azul/vermelho) gerado dinamicamente via `PIL` sobre a sua logomarca corporativa, indicando o status atual do robô na bandeja do sistema.
+- **Dashboard Repaginado de Alta Fidelidade (Rich Aesthetics)**: Painel principal com 4 cards de KPIs dinâmicos (Espaço Consolidado, Taxa de Sucesso baseada em logs de auditoria, Perfis Cadastrados e Status do Core) e Grafo Dinâmico de Topologia de Fluxo de Dados (Origem Ativa, Tubo Shield com status de processamento e Destinos Blindados).
+- **Auditoria de Eventos de Segurança**: Painel de atividades integrado que exibe os 3 logs de execução mais recentes com badges coloridos de status (`[SUCESSO]`, `[FALHA]`, etc.) na parte inferior do Dashboard.
+- **Auto-salvamento Reativo de Configurações**: Salvamento instantâneo de configurações globais reativas e registro assíncrono de inicialização oculta do Windows em tempo de alteração de switches, eliminando a necessidade de botões manuais.
+- **Proteção Anti-Cliques e Concorrência (Debouncing)**: Bloqueio total e reativo de todos os botões de execução, restore e expurgo da interface durante processos em andamento para evitar cliques múltiplos ou concorrência de I/O.
 - **Presets de Agendamento Rápido:** Botões de intervalo (1h, 2h, 3h, 4h, 6h, 8h, 12h) que preenchem automaticamente o cronograma de backup, eliminando cadastro manual.
 - **Cronômetro de Performance:** Cada ciclo de backup registra o tempo de execução nos logs de auditoria (ex: `Tempo: 2m 35s`), permitindo análise de performance.
 - **Safety Backup Preventivo:** Antes de qualquer operação de Restore, o sistema cria automaticamente uma cópia de segurança do banco ativo em `C:\Users\Public\PoneglyphTemp\SafetyBackups`, evitando bloqueios comuns de escrita em `Program Files` quando o dump é criado pelo serviço do SQL Server.
