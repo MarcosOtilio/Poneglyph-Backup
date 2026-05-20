@@ -71,3 +71,10 @@ Abaixo estão enumeradas as frentes de trabalho para a construção sistêmica s
 - [ ] **10.2 Benchmark de pacotes reais:** Medir tamanho final, tempo de compressão e tempo de restore em dumps SQL Server e MongoDB representativos antes de elevar o nível padrão.
 - [ ] **10.3 Política por tipo de agenda:** Permitir compressão mais agressiva em rotinas mensais ou externas sem impactar backups horários.
 - [ ] **10.4 Compressão nativa SQL Server opcional:** Avaliar `BACKUP DATABASE ... WITH COMPRESSION` como opção configurável para reduzir o `.bak` antes do envelope `.pgb`.
+
+## Fase 11: Robustez de Inicializacao com Windows
+- [x] **11.1 Task Scheduler Elevado:** Substituir o auto-start direto por tarefa agendada `ONLOGON` com `RunLevel=HIGHEST`, adequada para executavel `requireAdministrator`.
+- [x] **11.2 Fallbacks nao destrutivos:** Regravar `HKCU\Run` e `shell:startup` para chamarem `schtasks /Run` da tarefa oficial, em vez de iniciar diretamente o `.exe` elevado.
+- [x] **11.3 Respeito a configuracao global:** Centralizar `start_with_windows` e `start_minimized` no `StartupManager`, evitando recriacao de auto-start quando o usuario desativa a opcao.
+- [x] **11.4 Diagnostico persistente:** Criar log de runtime em `poneglyph.log` e snapshot `startup-health.json` sob `C:\ProgramData\PoneglyphBackup\logs` com fallback para `%LOCALAPPDATA%`.
+- [x] **11.5 Testes automatizados:** Cobrir criacao da tarefa elevada, fallbacks por `schtasks /Run`, remocao completa e compatibilidade com chamadas antigas.

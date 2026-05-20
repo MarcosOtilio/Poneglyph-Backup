@@ -8,7 +8,7 @@ O **Poneglyph Backup** é uma solução de backup open-source (Licença MIT) des
 - **US02:** Como usuário do sistema, quero que a aplicação execute assincronamente em segundo plano no *System Tray*, alternando seu ícone (em formato nativo `.ico` armazenado dinamicamente em `/src/assets/`) para refletir estados (Standby, Progresso, Erro Crítico), para acompanhamento não obstrutivo.
 - **US03:** Como gestor de TI, quero aplicar políticas de retenção GFS em destino de armazenamento (local ou rede mapeada), para otimização de disco sem perder o histórico essencial (Diário, Semanal e Mensal).
 - **US04:** Como especialista em segurança, exijo que as credenciais sensíveis (senhas do banco) persistidas no arquivo de configuração local estejam fortemente criptografadas em repouso.
-- **US05:** Como sysadmin, preciso que o aplicativo injete seu registro em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` permitindo Inicialização Oculta (Minimizado) no System Tray de forma integrada ao Windows, além de proteger pastas com ACLs anti-ransomware.
+- **US05:** Como sysadmin, preciso que o aplicativo seja iniciado automaticamente no logon do Windows de forma elevada e confiável, mesmo sendo empacotado com `requireAdministrator`, mantendo execução oculta/minimizada no System Tray e protegendo pastas com ACLs anti-ransomware.
 - **US06:** Como operador de banco de dados, quero um botão de Restauração Física capaz de descompactar pacotes `.pgb` multicontêiner e injetar todos os bancos automaticamente sem me obrigar a escolher cada banco em inputs manuais individuais. E exijo que o sistema tire uma **cópia preventiva automática de segurança** (Safety Backup) em diretório público acessível ao serviço do banco antes de sobrescrever dados ativos.
 - **US07:** Como arquiteto, desejo poder configurar a injeção de Arquivos e Pastas Adicionais (`extras`) dentro do contêiner de backup `.pgb` (formato TAR+ZSTD) que pode ser aberto nativamente com 7-Zip ou WinRAR.
 - **US08:** Como DevOps, desejo uma arquitetura multi-engine nativa com retrocompatibilidade completa para **MongoDB** (v3.0 até v8.0), permitindo dumps estruturados via mesmo pipeline de segurança.
@@ -52,6 +52,13 @@ A interface deve ser construída em `CustomTkinter`, responsiva, com visual limp
 - **Critério 2:** A compressão padrão deve priorizar previsibilidade de tempo de execução em rotinas frequentes.
 - **Critério 3:** Perfis futuros de compressão podem expor níveis mais altos para backups de arquivamento, desde que a interface deixe claro o custo de CPU e tempo.
 - **Critério 4:** Em SQL Server, a compressão nativa do `BACKUP DATABASE` deve ser avaliada como opção configurável, não como mudança silenciosa do padrão.
+
+### 3.6. Critérios de Inicializacao Robusta
+- **Critério 1:** O auto-start deve usar o Agendador de Tarefas como mecanismo primário quando o aplicativo estiver empacotado, criando tarefa `ONLOGON` com `RunLevel=HIGHEST`.
+- **Critério 2:** Entradas em `HKCU\Run` e `shell:startup` não devem apontar diretamente para o executável com UAC quando a tarefa agendada existir; devem apenas acionar `schtasks /Run` para a tarefa oficial.
+- **Critério 3:** Desativar `start_with_windows` deve remover tarefa agendada, registro `HKCU\Run` e atalho de `shell:startup`, sem recriação indireta por chamadas antigas.
+- **Critério 4:** Inicializações redundantes por fallback devem encerrar silenciosamente quando outra instância já estiver ativa, sem exibir pop-up no boot.
+- **Critério 5:** Falhas e estado do provisionamento de boot devem ser rastreáveis em logs persistentes sob `C:\ProgramData\PoneglyphBackup\logs` quando disponível.
 
 ## 4. Conformidade LGPD e Auditoria
 - **Criptografia em Repouso:** As senhas da string de conexão serão cifradas pela biblioteca `cryptography` (algoritmo Fernet) de maneira determinística, protegendo o arquivo `config.json` contra acessos de usuários de baixo privilégio.

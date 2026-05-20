@@ -3,6 +3,7 @@ import os
 import pathlib
 import sys
 import logging
+import copy
 from src.core.security import SecurityManager
 
 class ConfigManager:
@@ -15,7 +16,8 @@ class ConfigManager:
         self.default_config = {
             "theme": "Light",
             "start_with_windows": True,
-            "start_minimized": False,
+            "start_minimized": True,
+            "autosave_settings": True,
             "destinations": ["C:\\Backups\\Poneglyph"],
             "connections": [
                 {
@@ -41,7 +43,7 @@ class ConfigManager:
         self.current_config = self.load_config()
 
     def _get_config_path(self):
-        if getattr(sys, 'frozen', False):
+        if getattr(sys, 'frozen', False) or globals().get("__compiled__"):
             base_path = pathlib.Path(sys.executable).parent
         else:
             base_path = pathlib.Path(__file__).resolve().parent.parent.parent
@@ -49,8 +51,8 @@ class ConfigManager:
 
     def load_config(self) -> dict:
         if not os.path.exists(self.config_path):
-            self.save_config(self.default_config)
-            return self.default_config.copy()
+            self.save_config(copy.deepcopy(self.default_config))
+            return copy.deepcopy(self.default_config)
             
         try:
             with open(self.config_path, "r", encoding="utf-8") as f:
@@ -76,7 +78,13 @@ class ConfigManager:
                         "retention_quantity": data.get("retention_quantity", 10),
                         "schedules": data.get("schedules", ["23:00"])
                     }
-                    data = {"theme": data.get("theme", "Light"), "connections": [conn_data]}
+                    data = {
+                        "theme": data.get("theme", "Light"),
+                        "start_with_windows": data.get("start_with_windows", True),
+                        "start_minimized": data.get("start_minimized", True),
+                        "autosave_settings": data.get("autosave_settings", True),
+                        "connections": [conn_data],
+                    }
                     self.save_config(data)
                     
                 if "destinations" not in data:
@@ -84,10 +92,19 @@ class ConfigManager:
                     data["destinations"] = first_conn.get("destinations", ["C:\\Backups\\Poneglyph"])
                     self.save_config(data)
 
+                changed = False
+                for key, value in self.default_config.items():
+                    if key not in data:
+                        data[key] = copy.deepcopy(value)
+                        changed = True
+
+                if changed:
+                    self.save_config(data)
+
                 return data
         except Exception as e:
             logging.error(f"Arquivo config.json ilegível ou corrompido: {e}")
-            return self.default_config.copy()
+            return copy.deepcopy(self.default_config)
 
     def save_config(self, config_data: dict):
         try:
@@ -101,25 +118,12 @@ class ConfigManager:
 
     def _apply_windows_startup(self):
         try:
-            import winreg
-            key_path = r"Software\Microsoft\Windows\CurrentVersion\Run"
-            app_name = "PoneglyphBackup"
-            
-            # Quando estiver rodando como .exe
-            if getattr(sys, 'frozen', False):
-                exe_path = sys.executable
-            else:
-                # No ambiente de desenvolvimento, evitamos registrar o python script
-                return
+            from src.core.startup import StartupManager
 
-            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path, 0, winreg.KEY_ALL_ACCESS) as key:
-                if self.current_config.get("start_with_windows", False):
-                    winreg.SetValueEx(key, app_name, 0, winreg.REG_SZ, f'"{exe_path}"')
-                else:
-                    try:
-                        winreg.DeleteValue(key, app_name)
-                    except FileNotFoundError:
-                        pass
+            StartupManager().sync_startup(
+                enabled=self.current_config.get("start_with_windows", True),
+                start_minimized=self.current_config.get("start_minimized", True),
+            )
         except Exception as e:
             logging.error(f"Erro ao configurar Iniciar com o Windows: {e}")
 
