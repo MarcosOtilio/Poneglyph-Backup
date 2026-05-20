@@ -7,6 +7,8 @@ from customtkinter import filedialog
 from src.core.orchestrator import Orchestrator
 from src.ui.tray_manager import TrayManager
 from src.config import ConfigManager
+from src.core.update_checker import UpdateChecker
+from src.version import APP_VERSION, GITHUB_RELEASES_URL
 from datetime import datetime
 
 class DynamicListFrame(ctk.CTkFrame):
@@ -129,6 +131,10 @@ class App(ctk.CTk):
         self.orchestrator.set_callback(self.on_state_change)
         self.tray = TrayManager(self)
         self.tray.setup_tray()
+        self.update_checker = UpdateChecker(local_manifest_path=os.path.join(self._get_assets_path(), "changelog.json"))
+        self.update_status = self.update_checker.get_local_status()
+        self._update_check_running = False
+        self.about_window = None
         
         self.active_conn_idx = 0
         self._build_ui()
@@ -140,6 +146,7 @@ class App(ctk.CTk):
             except: pass
         self.switch_view("backup")
         self.update_logs_grid()
+        self.after(800, self._start_update_check)
         
         if self.config_mgr.get("start_minimized", False):
             self.after(100, self.withdraw)
@@ -199,7 +206,7 @@ class App(ctk.CTk):
         btn_github = ctk.CTkButton(version_frame, text=" GitHub", image=self._load_icon("github.png", (16,16)), fg_color="transparent", text_color="#9CA3AF", hover_color="#09346E", font=ctk.CTkFont(size=12), width=100, command=lambda: os.system("start https://github.com/MarcosOtilio/Poneglyph-Backup"))
         btn_github.pack(pady=5)
         
-        ctk.CTkLabel(version_frame, text="Versão 2.2.0 (Enterprise)", font=ctk.CTkFont(size=10), text_color="#6B7280").pack()
+        ctk.CTkLabel(version_frame, text=f"Versao {APP_VERSION} (Enterprise)", font=ctk.CTkFont(size=10), text_color="#6B7280").pack()
         
         # 2. Main Content Area
         self.main_container = ctk.CTkFrame(self, fg_color=("#F2F4F7", "#1E1E1E"), corner_radius=0)
@@ -653,6 +660,19 @@ class App(ctk.CTk):
         self.switch_autosave.pack(anchor="w", pady=5)
         if self.config_mgr.get("autosave_settings", True): self.switch_autosave.select()
 
+        frame_about = ctk.CTkFrame(col1, fg_color="transparent")
+        frame_about.pack(fill="x", pady=(30, 0))
+        ctk.CTkLabel(frame_about, text="Sobre e atualizacoes", font=ctk.CTkFont(size=16, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", pady=(0, 8))
+        ctk.CTkButton(
+            frame_about,
+            text="Sobre",
+            width=130,
+            height=36,
+            fg_color="#09346E",
+            hover_color="#0B4A96",
+            command=self.open_about_dialog,
+        ).pack(anchor="w")
+
     def on_setting_changed(self):
         cfg = self.config_mgr.current_config
         is_autosave = bool(self.switch_autosave.get())
@@ -673,6 +693,124 @@ class App(ctk.CTk):
         else:
             # Apenas salva a própria preferência do autosave desativado
             self.config_mgr.save_config(cfg)
+
+    def _start_update_check(self, manual=False):
+        if self._update_check_running:
+            return
+        self._update_check_running = True
+        if manual and hasattr(self, "about_status_label"):
+            self.about_status_label.configure(text="Verificando atualizacoes...", text_color="#3B82F6")
+            self.about_check_btn.configure(state="disabled")
+
+        def task():
+            status = self.update_checker.check_for_updates(APP_VERSION)
+
+            def finish():
+                self._update_check_running = False
+                self.update_status = status
+                self._apply_update_status_to_about()
+
+            self.after(0, finish)
+
+        import threading
+        threading.Thread(target=task, daemon=True, name="UpdateChecker").start()
+
+    def open_about_dialog(self):
+        if self.about_window is not None and self.about_window.winfo_exists():
+            self.about_window.focus()
+            self.about_window.lift()
+            return
+
+        win = ctk.CTkToplevel(self)
+        self.about_window = win
+        win.title("Sobre o Poneglyph Backup")
+        win.geometry("620x520")
+        win.transient(self)
+        win.attributes("-topmost", True)
+        win.after(300, lambda: win.attributes("-topmost", False))
+
+        win.update_idletasks()
+        x = self.winfo_x() + (self.winfo_width() // 2) - 310
+        y = self.winfo_y() + (self.winfo_height() // 2) - 260
+        win.geometry(f"620x520+{max(x, 0)}+{max(y, 0)}")
+
+        container = ctk.CTkFrame(win, fg_color=("#FFFFFF", "#2B2B2B"), corner_radius=8)
+        container.pack(fill="both", expand=True, padx=18, pady=18)
+
+        header = ctk.CTkFrame(container, fg_color="transparent")
+        header.pack(fill="x", padx=18, pady=(18, 8))
+        ctk.CTkLabel(header, text="Poneglyph Backup", font=ctk.CTkFont(size=22, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w")
+        ctk.CTkLabel(header, text=f"Versao instalada: {APP_VERSION}", font=ctk.CTkFont(size=13), text_color=("#6B7280", "#9CA3AF")).pack(anchor="w", pady=(4, 0))
+
+        self.about_status_label = ctk.CTkLabel(container, text="", font=ctk.CTkFont(size=13, weight="bold"), anchor="w", justify="left", wraplength=540)
+        self.about_status_label.pack(fill="x", padx=18, pady=(6, 10))
+
+        actions = ctk.CTkFrame(container, fg_color="transparent")
+        actions.pack(fill="x", padx=18, pady=(0, 12))
+        self.about_check_btn = ctk.CTkButton(actions, text="Verificar atualizacao", width=170, command=lambda: self._start_update_check(manual=True))
+        self.about_check_btn.pack(side="left")
+        self.about_update_btn = ctk.CTkButton(actions, text="Atualizar", width=120, fg_color="#2ECC71", hover_color="#239B56", command=self._open_release_url)
+        self.about_update_btn.pack(side="left", padx=(10, 0))
+
+        ctk.CTkLabel(container, text="Changelog", font=ctk.CTkFont(size=15, weight="bold"), text_color=("#111827", "#F9FAFB")).pack(anchor="w", padx=18, pady=(4, 6))
+        self.about_changelog_box = ctk.CTkTextbox(container, height=270, wrap="word", fg_color=("#F9FAFB", "#1F2937"), text_color=("#111827", "#F9FAFB"))
+        self.about_changelog_box.pack(fill="both", expand=True, padx=18, pady=(0, 18))
+
+        self._apply_update_status_to_about()
+
+    def _apply_update_status_to_about(self):
+        if self.about_window is None or not self.about_window.winfo_exists():
+            return
+
+        status = self.update_status
+        color = "#2ECC71"
+        if status.status == "update_available":
+            color = "#F59E0B"
+        elif status.status in ["check_failed", "offline", "manifest_invalid"]:
+            color = "#E74C3C"
+
+        source_label = {
+            "remote": "GitHub",
+            "cache": "cache local",
+            "local": "changelog interno",
+        }.get(status.source, status.source)
+
+        self.about_status_label.configure(
+            text=f"{status.message} Fonte: {source_label}.",
+            text_color=color,
+        )
+        self.about_check_btn.configure(state="normal")
+        self.about_update_btn.configure(state="normal" if status.update_available else "disabled")
+
+        self.about_changelog_box.configure(state="normal")
+        self.about_changelog_box.delete("1.0", "end")
+        self.about_changelog_box.insert("1.0", self._format_changelog(status.manifest))
+        self.about_changelog_box.configure(state="disabled")
+
+    def _format_changelog(self, manifest):
+        entries = manifest.get("changelog", [])
+        if not entries:
+            return "Nenhum changelog disponivel para esta versao."
+
+        blocks = []
+        for entry in entries[:8]:
+            version = entry.get("version", "N/A")
+            date = entry.get("date", "")
+            title = entry.get("title", "")
+            header = f"v{version}"
+            if date:
+                header += f" - {date}"
+            if title:
+                header += f"\n{title}"
+            items = entry.get("items", [])
+            body = "\n".join([f"  - {item}" for item in items]) if items else "  - Sem detalhes publicados."
+            blocks.append(f"{header}\n{body}")
+        return "\n\n".join(blocks)
+
+    def _open_release_url(self):
+        url = getattr(self.update_status, "release_url", "") or GITHUB_RELEASES_URL
+        import webbrowser
+        webbrowser.open(url)
 
     def _build_view_file_backup(self):
         """Constrói a interface para a nova aba de Backup e Restauração de Arquivos."""

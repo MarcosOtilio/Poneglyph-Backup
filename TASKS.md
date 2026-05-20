@@ -78,3 +78,11 @@ Abaixo estão enumeradas as frentes de trabalho para a construção sistêmica s
 - [x] **11.3 Respeito a configuracao global:** Centralizar `start_with_windows` e `start_minimized` no `StartupManager`, evitando recriacao de auto-start quando o usuario desativa a opcao.
 - [x] **11.4 Diagnostico persistente:** Criar log de runtime em `poneglyph.log` e snapshot `startup-health.json` sob `C:\ProgramData\PoneglyphBackup\logs` com fallback para `%LOCALAPPDATA%`.
 - [x] **11.5 Testes automatizados:** Cobrir criacao da tarefa elevada, fallbacks por `schtasks /Run`, remocao completa e compatibilidade com chamadas antigas.
+
+## Fase 12: Sobre, Changelog e Atualizacoes
+- [x] **12.1 Versao centralizada:** Criar `src/version.py` com versao atual, canal e URLs oficiais do GitHub.
+- [x] **12.2 Changelog interno:** Empacotar `src/assets/changelog.json` como fallback offline.
+- [x] **12.3 Manifest remoto:** Criar `update-manifest.json` para publicacao no GitHub e consumo pelo app.
+- [x] **12.4 Update Checker:** Implementar verificacao de manifest com timeout, limite de tamanho, validacao de schema e cache local.
+- [x] **12.5 Modal Sobre:** Adicionar botao em Configuracoes com versao instalada, changelog, status e botoes Verificar/Atualizar.
+- [x] **12.6 Testes automatizados:** Cobrir comparacao de versoes, manifest remoto, cache e fallback local.

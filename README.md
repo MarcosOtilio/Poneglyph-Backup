@@ -34,6 +34,7 @@ O Poneglyph abstrai o uso do SQL Server ao realizar varreduras automatizadas nos
 - **Envelope Multi-Banco (TAR+ZSTD):** Consolidação de múltiplos dumps de bancos em um único contêiner TAR comprimido com **Zstandard (ZSTD)**, mascarado sob a extensão `.pgb`. O pacote inclui um manifesto interno (`PONEGLYPH-MANIFEST.json`) com motor, bancos e payloads, permitindo validações de restore antes de qualquer escrita no banco ativo.
 - **Furtividade no Boot (Stealth Startup):** Inicialização automática oculta no System Tray com Task Scheduler elevado e fallbacks em `HKCU\Run`/`shell:startup`.
 - **Inicializacao Robusta com UAC:** O auto-start usa o Agendador de Tarefas do Windows como mecanismo primario (`ONLOGON`, `RunLevel=HIGHEST`), evitando a falha comum de apps `requireAdministrator` iniciados diretamente por `shell:startup` ou `HKCU\Run`. As entradas de `shell:startup` e `HKCU\Run` passam a funcionar como fallbacks que chamam a tarefa agendada, e os diagnosticos ficam em `C:\ProgramData\PoneglyphBackup\logs`.
+- **Central Sobre e Atualizacoes:** A aba Configuracoes possui uma janela Sobre com versao instalada, changelog interno, verificacao remota via GitHub e botao de atualizacao que abre a release oficial sem executar auto-update silencioso.
 - **System Tray Inteligente:** Badge colorido (verde/azul/vermelho) gerado dinamicamente via `PIL` sobre a sua logomarca corporativa, indicando o status atual do robô na bandeja do sistema.
 - **Dashboard Repaginado de Alta Fidelidade (Rich Aesthetics)**: Painel principal com 4 cards de KPIs dinâmicos (Espaço Consolidado, Taxa de Sucesso baseada em logs de auditoria, Perfis Cadastrados e Status do Core) e Grafo Dinâmico de Topologia de Fluxo de Dados (Origem Ativa, Tubo Shield com status de processamento e Destinos Blindados).
 - **Auditoria de Eventos de Segurança**: Painel de atividades integrado que exibe os 3 logs de execução mais recentes com badges coloridos de status (`[SUCESSO]`, `[FALHA]`, etc.) na parte inferior do Dashboard.
@@ -74,6 +75,48 @@ Para customizar configurações globais ou específicas de conexões existentes 
    PoneglyphBackup.exe --set-conn "MinhaConexao" host=192.168.1.50 --set-conn "MinhaConexao" file_backup.enabled=false --set-conn "MinhaConexao" password=MinhaSenhaSecreta
    ```
 
+
+---
+
+## Atualizacoes e Changelog
+
+O Poneglyph usa GitHub Releases como fonte oficial de distribuicao. A janela **Sobre**, disponivel em Configuracoes, exibe primeiro o changelog interno empacotado em `src/assets/changelog.json`. Ao iniciar, o app tenta baixar `update-manifest.json` do repositorio no GitHub em background, salva uma copia em cache local e atualiza o conteudo da janela quando a rede estiver disponivel.
+
+O botao **Atualizar** abre a release oficial no GitHub. Nesta etapa, o app nao baixa nem substitui o executavel automaticamente.
+
+Contrato minimo do `update-manifest.json`:
+
+```json
+{
+  "schema_version": 1,
+  "latest_version": "2.3.0",
+  "release_url": "https://github.com/MarcosOtilio/Poneglyph-Backup/releases/tag/v2.3.0",
+  "download_url": "https://github.com/MarcosOtilio/Poneglyph-Backup/releases",
+  "sha256": "",
+  "critical": false,
+  "channel": "stable",
+  "changelog": [
+    {
+      "version": "2.3.0",
+      "date": "2026-05-20",
+      "title": "Titulo da entrega",
+      "items": ["Item publicado para o usuario"]
+    }
+  ]
+}
+```
+
+### Checklist para cada nova versao
+
+1. Atualize `APP_VERSION` em `src/version.py`.
+2. Adicione a entrada da versao em `src/assets/changelog.json`.
+3. Atualize o `latest_version`, `release_url`, `download_url` e `changelog` em `update-manifest.json`.
+4. Rode a suite de testes.
+5. Gere o build final.
+6. Crie uma tag Git no formato `vX.Y.Z`.
+7. Publique uma GitHub Release usando a mesma tag.
+8. Anexe o instalador/zip gerado na release.
+9. Depois do merge na branch publicada, abra o app instalado e use **Sobre > Verificar atualizacao** para validar a leitura do manifest remoto.
 
 ---
 

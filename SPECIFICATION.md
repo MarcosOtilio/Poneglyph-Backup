@@ -14,6 +14,7 @@ O **Poneglyph Backup** é uma solução de backup open-source (Licença MIT) des
 - **US08:** Como DevOps, desejo uma arquitetura multi-engine nativa com retrocompatibilidade completa para **MongoDB** (v3.0 até v8.0), permitindo dumps estruturados via mesmo pipeline de segurança.
 - **US09:** Como operador, quero que o Restore valide o motor do pacote antes de qualquer operação destrutiva, impedindo acidentalmente restaurar um backup MongoDB em uma conexão SQL Server ou um backup SQL Server em uma conexão MongoDB.
 - **US10:** Como sysadmin, desejo configurar e personalizar as configurações globais e específicas de conexões diretamente via linha de comando (CLI), com suporte a alteração de chaves aninhadas (dot-notation) e criptografia de senhas em tempo de gravação, para possibilitar implantação e manutenção automatizada via RMM.
+- **US11:** Como usuario final, quero visualizar a versao instalada, consultar o changelog mais recente e verificar se existe nova versao no GitHub, para decidir conscientemente quando atualizar o aplicativo.
 
 
 ## 3. Critérios de Aceite da Interface Gráfica (UI)
@@ -59,6 +60,14 @@ A interface deve ser construída em `CustomTkinter`, responsiva, com visual limp
 - **Critério 3:** Desativar `start_with_windows` deve remover tarefa agendada, registro `HKCU\Run` e atalho de `shell:startup`, sem recriação indireta por chamadas antigas.
 - **Critério 4:** Inicializações redundantes por fallback devem encerrar silenciosamente quando outra instância já estiver ativa, sem exibir pop-up no boot.
 - **Critério 5:** Falhas e estado do provisionamento de boot devem ser rastreáveis em logs persistentes sob `C:\ProgramData\PoneglyphBackup\logs` quando disponível.
+
+### 3.7. Critérios de Sobre, Changelog e Atualizacoes
+- **Critério 1:** A aba Configuracoes deve possuir um botao **Sobre** que abre modal com versao instalada, status de atualizacao e changelog.
+- **Critério 2:** O changelog local deve ser empacotado com o aplicativo para funcionar offline.
+- **Critério 3:** Ao iniciar, o app deve tentar baixar `update-manifest.json` do GitHub em background, sem travar a interface.
+- **Critério 4:** Em caso de falha de rede, o app deve usar cache local do manifest quando existir; caso contrario, deve exibir o changelog interno.
+- **Critério 5:** O botao **Atualizar** deve abrir a release oficial no GitHub quando houver versao nova, sem executar update automatico nesta etapa.
+- **Critério 6:** O manifest remoto deve ser validado por `schema_version`, tamanho maximo e campos obrigatorios antes de ser usado.
 
 ## 4. Conformidade LGPD e Auditoria
 - **Criptografia em Repouso:** As senhas da string de conexão serão cifradas pela biblioteca `cryptography` (algoritmo Fernet) de maneira determinística, protegendo o arquivo `config.json` contra acessos de usuários de baixo privilégio.

@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "app": "Poneglyph Backup",
+  "latest_version": "2.3.0",
+  "minimum_supported_version": "2.0.0",
+  "release_date": "2026-05-20",
+  "release_url": "https://github.com/MarcosOtilio/Poneglyph-Backup/releases/tag/v2.3.0",
+  "download_url": "https://github.com/MarcosOtilio/Poneglyph-Backup/releases",
+  "sha256": "",
+  "critical": false,
+  "channel": "stable",
+  "changelog": [
+    {
+      "version": "2.3.0",
+      "date": "2026-05-20",
+      "title": "Central Sobre e atualizacoes",
+      "items": [
+        "Adicionada janela Sobre em Configuracoes com versao instalada e changelog.",
+        "Adicionada verificacao de atualizacao via manifest publicado no GitHub.",
+        "Adicionado cache local do manifest para consulta mesmo quando a internet falhar.",
+        "O botao Atualizar abre a release oficial no GitHub, sem substituir o executavel automaticamente."
+      ]
+    },
+    {
+      "version": "2.2.1",
+      "date": "2026-05-20",
+      "title": "Inicializacao robusta com Windows",
+      "items": [
+        "Auto-start migrado para Task Scheduler elevado com RunLevel HIGHEST.",
+        "HKCU Run e shell:startup passaram a acionar a tarefa agendada como fallback.",
+        "Adicionados logs persistentes de diagnostico de boot."
+      ]
+    },
+    {
+      "version": "2.2.0",
+      "date": "2026-05-20",
+      "title": "Restore seguro e dashboard operacional",
+      "items": [
+        "Manifesto interno PGB para validar motor de origem antes do restore.",
+        "Protecao contra restore cruzado entre SQL Server e MongoDB.",
+        "Dashboard com KPIs, eventos recentes e debouncing de operacoes."
+      ]
+    }
+  ]
+}
