@@ -61,6 +61,19 @@ Ideal para scripts em PowerShell, executáveis personalizados ou RMM. Ao rodar a
 C:\Program Files (x86)\Poneglyph Backup\PoneglyphBackup.exe --import "C:\Caminho\do\seu\perfil_cliente.json"
 ```
 
+**Personalização de Parâmetros de Configuração via CLI:**
+Para customizar configurações globais ou específicas de conexões existentes pelo terminal sem abrir a GUI:
+
+1. **Alterar Configurações Globais:**
+   ```cmd
+   PoneglyphBackup.exe --set-global theme=Dark --set-global start_minimized=true
+   ```
+2. **Alterar Configurações de Conexões Específicas (com suporte a Dot-Notation e criptografia automática de senhas):**
+   ```cmd
+   PoneglyphBackup.exe --set-conn "MinhaConexao" host=192.168.1.50 --set-conn "MinhaConexao" file_backup.enabled=false --set-conn "MinhaConexao" password=MinhaSenhaSecreta
+   ```
+
+
 ---
 
 ## 🗜️ Estratégia de Compressão

@@ -1048,7 +1048,7 @@ class App(ctk.CTk):
                 entry_dest_dir.insert(0, path.replace("/", "\\"))
                 
         btn_browse_dst = ctk.CTkButton(
-            frame_dst, text="", image=self._load_icon("automation.png", (16,16)), width=35,
+            frame_dst, text="", image=self._load_icon("search.png", (16,16)), width=35,
             fg_color=("#E5E7EB", "#4B5563"), hover_color=("#D1D5DB", "#6B7280"),
             command=browse_dest
         )

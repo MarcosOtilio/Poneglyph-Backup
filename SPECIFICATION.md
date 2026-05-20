@@ -13,6 +13,8 @@ O **Poneglyph Backup** é uma solução de backup open-source (Licença MIT) des
 - **US07:** Como arquiteto, desejo poder configurar a injeção de Arquivos e Pastas Adicionais (`extras`) dentro do contêiner de backup `.pgb` (formato TAR+ZSTD) que pode ser aberto nativamente com 7-Zip ou WinRAR.
 - **US08:** Como DevOps, desejo uma arquitetura multi-engine nativa com retrocompatibilidade completa para **MongoDB** (v3.0 até v8.0), permitindo dumps estruturados via mesmo pipeline de segurança.
 - **US09:** Como operador, quero que o Restore valide o motor do pacote antes de qualquer operação destrutiva, impedindo acidentalmente restaurar um backup MongoDB em uma conexão SQL Server ou um backup SQL Server em uma conexão MongoDB.
+- **US10:** Como sysadmin, desejo configurar e personalizar as configurações globais e específicas de conexões diretamente via linha de comando (CLI), com suporte a alteração de chaves aninhadas (dot-notation) e criptografia de senhas em tempo de gravação, para possibilitar implantação e manutenção automatizada via RMM.
+
 
 ## 3. Critérios de Aceite da Interface Gráfica (UI)
 A interface deve ser construída em `CustomTkinter`, responsiva, com visual limpo e suporte aos temas (Light/Dark/System). Deve possuir as seguintes abas essenciais:
