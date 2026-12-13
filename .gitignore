@@ -218,3 +218,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Dados locais do Poneglyph: nunca versionar
+/config.json*
+/poneglyph_audit.db*
+/schedule_state.json*
+/work/
+/updates/
+/installer/Output/

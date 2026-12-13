@@ -1,198 +1,222 @@
+import json
+import logging
 import os
 import re
-import logging
-from datetime import datetime
-import time
 import threading
+import time
+from datetime import datetime, timedelta
+from typing import Dict, List
+
+from src.core.paths import base_dir, db_package_name
+from src.drivers.file_backup import FileBackupEngine
+
+RETENTION_TYPES = {"QUANTITY": "Quantidade", "AGE": "Dias"}
+WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+# Configurações importadas podem trazer os dias em português.
+DAY_INDEX = {day.lower(): i for i, day in enumerate(WEEKDAYS)}
+DAY_INDEX.update({
+    "segunda": 0, "terça": 1, "quarta": 2, "quinta": 3, "sexta": 4, "sábado": 5, "domingo": 6,
+    "segunda-feira": 0, "terça-feira": 1, "quarta-feira": 2, "quinta-feira": 3, "sexta-feira": 4,
+})
+
+
+def _limit(config: dict, key: str, default: int) -> int:
+    """Lê um limite da configuração. Nunca menor que 1, para a limpeza não apagar tudo."""
+    try:
+        return max(1, int(config.get(key, default)))
+    except (TypeError, ValueError):
+        return default
+
+
+def select_expired(backups: List[dict], config: dict, now: datetime = None) -> List[dict]:
+    """Escolhe os backups vencidos. O mais recente nunca entra na lista."""
+    backups = sorted(backups, key=lambda b: b["datetime"], reverse=True)
+    kind = config.get("retention_type", "Quantidade")
+    kind = RETENTION_TYPES.get(kind, kind)
+
+    if kind == "Quantidade":
+        return backups[_limit(config, "retention_quantity", 10):]
+    if kind == "Dias":
+        cutoff = (now or datetime.now()) - timedelta(days=_limit(config, "retention_age_days", 15))
+        return [b for b in backups[1:] if b["datetime"] < cutoff]
+    if kind == "GFS":
+        keep = set()
+        for key, default, period in (
+            ("gfs_daily", 7, lambda d: d.date()),
+            ("gfs_weekly", 4, lambda d: d.isocalendar()[:2]),
+            ("gfs_monthly", 12, lambda d: (d.year, d.month)),
+        ):
+            newest = {}
+            for b in backups:  # do mais novo ao mais antigo: guarda o último de cada período
+                newest.setdefault(period(b["datetime"]), b["path"])
+            keep.update(list(newest.values())[:_limit(config, key, default)])
+        return [b for b in backups if b["path"] not in keep]
+    logging.error("Tipo de retenção desconhecido: %r. Nada foi apagado.", kind)
+    return []
+
 
 class RetentionEngine:
-    def apply_retention(self, destination_path: str, database_name: str, config: dict):
-        if not os.path.exists(destination_path): return
-        pattern = re.compile(rf"^poneglyph_{database_name}_(\d{{8}}_\d{{6}})\.pgb$")
+    """Encontra e apaga os backups vencidos de um perfil em uma pasta."""
+
+    @staticmethod
+    def find_expired(folder: str, profile_names: List[str], config: dict) -> List[str]:
+        if not os.path.isdir(folder):
+            return []
+        names = "|".join(re.escape(db_package_name(n)) for n in profile_names)
+        pattern = re.compile(rf"^poneglyph_(?:{names})_(\d{{8}}_\d{{6}})\.pgb$")
         backups = []
-        for file in os.listdir(destination_path):
-            match = pattern.match(file)
+        for name in os.listdir(folder):
+            match = pattern.match(name)
             if match:
-                dt_obj = datetime.strptime(match.group(1), "%Y%m%d_%H%M%S")
-                backups.append({"filename": file, "datetime": dt_obj, "path": os.path.join(destination_path, file)})
-
-        if not backups: return
-        backups.sort(key=lambda x: x["datetime"], reverse=True)
-
-        retention_type = config.get("retention_type", "Quantidade")
-        to_delete = []
-
-        if retention_type == "Quantidade":
-            limit = config.get("retention_quantity", 10)
-            if len(backups) > limit: to_delete = backups[limit:]
-
-        elif retention_type == "Dias":
-            age_days = config.get("retention_age_days", 15)
-            import datetime as dt_module
-            cutoff_date = datetime.now() - dt_module.timedelta(days=age_days)
-            to_delete = [b for b in backups if b["datetime"] < cutoff_date]
-
-        elif retention_type == "GFS":
-            kept_dailies, kept_weeklies, kept_monthlies = [], {}, {}
-            for b in backups:
-                dt = b["datetime"]
-                is_kept = False
-
-                m_key = dt.strftime("%Y-%m")
-                if m_key not in kept_monthlies and len(kept_monthlies) < config.get("gfs_monthly", 12):
-                    kept_monthlies[m_key] = b
-                    is_kept = True
-
-                w_key = dt.strftime("%Y-%W")
-                if w_key not in kept_weeklies and len(kept_weeklies) < config.get("gfs_weekly", 4):
-                    kept_weeklies[w_key] = b
-                    is_kept = True
-
-                if len(kept_dailies) < config.get("gfs_daily", 7) and b not in kept_dailies:
-                    kept_dailies.append(b)
-                    is_kept = True
-
-                if not is_kept: to_delete.append(b)
-
-        for b in to_delete:
-            try:
-                os.chmod(b["path"], 0o777)
-                os.remove(b["path"])
-                logging.info(f"[Retention] {b['filename']} excluído.")
-            except Exception as e: logging.error(e)
-
-    def apply_file_retention(self, destination_path: str, profile_name: str, config: dict):
-        if not os.path.exists(destination_path): return
-        
-        try:
-            from src.drivers.file_backup import FileBackupEngine
-            engine = FileBackupEngine()
-            
-            # Descobre todas as cadeias de backup
-            chains = engine.discover_restore_points(destination_path)
-            if not chains: return
-            
-            # Filtra apenas as cadeias deste perfil
-            profile_chains = {}
-            for chain_id, pkgs in chains.items():
-                if not pkgs: continue
-                first_pkg = pkgs[0]
-                filename = first_pkg["filename"]
-                if filename.startswith(f"poneglyph_files_{profile_name}_"):
-                    profile_chains[chain_id] = pkgs
-                    
-            if not profile_chains: return
-            
-            # Ordena as cadeias pelo timestamp do backup FULL fundador (mais recente primeiro)
-            sorted_chains = list(profile_chains.values())
-            sorted_chains.sort(key=lambda c: c[0]["timestamp"], reverse=True)
-            
-            full_limit = config.get("retention_full_qty", 5)
-            
-            to_delete_paths = []
-            if len(sorted_chains) > full_limit:
-                discarded_chains = sorted_chains[full_limit:]
-                for chain in discarded_chains:
-                    for pkg in chain:
-                        to_delete_paths.append(pkg["package_path"])
-                        
-            # Executa a remoção física dos arquivos descartados
-            for filepath in to_delete_paths:
                 try:
-                    os.chmod(filepath, 0o777)
-                    os.remove(filepath)
-                    logging.info(f"[FileRetention] Arquivo expirado excluído: {os.path.basename(filepath)}")
-                except Exception as e:
-                    logging.error(f"[FileRetention] Erro ao excluir {filepath}: {e}")
-                    
-        except Exception as e:
-            logging.error(f"[FileRetention] Erro na rotina de expurgo de arquivos: {e}")
+                    when = datetime.strptime(match.group(1), "%Y%m%d_%H%M%S")
+                except ValueError:
+                    continue
+                backups.append({"datetime": when, "path": os.path.join(folder, name)})
+        return [b["path"] for b in select_expired(backups, config)]
+
+    @staticmethod
+    def find_expired_files(folder: str, profile_names: List[str], config: dict) -> List[str]:
+        """Um completo só sai junto com todos os seus incrementais."""
+        if not os.path.isdir(folder):
+            return []
+        chains = list(FileBackupEngine.discover_restore_points(folder, profile_names).values())
+        chains.sort(key=lambda c: c[0]["timestamp"], reverse=True)
+        kept_fulls, expired = 0, []
+        for chain in chains:
+            if kept_fulls >= _limit(config, "retention_full_qty", 5):
+                expired += [p["package_path"] for p in chain]
+            elif chain[0]["backup_type"] == "full":
+                kept_fulls += 1
+        return expired
+
+    @staticmethod
+    def delete(paths: List[str]) -> List[str]:
+        """Apaga os arquivos e retorna os erros."""
+        errors = []
+        for path in paths:
+            try:
+                os.chmod(path, 0o666)
+                os.remove(path)
+                logging.info("[Limpeza] Apagado: %s", path)
+            except OSError as exc:
+                logging.error("[Limpeza] %s: %s", path, exc)
+                errors.append(f"{path}: {exc.strerror or exc}")
+        return errors
+
+
+def schedule_slots(conn: dict) -> Dict[str, List[tuple]]:
+    """Horários do perfil: {"db" | "full" | "inc": [(dia da semana ou None, "HH:MM")]}."""
+    slots = {"db": [], "full": [], "inc": []}
+    if conn.get("db_backup_enabled", True):
+        slots["db"] = [(None, t) for t in conn.get("schedules", [])]
+    files = conn.get("file_backup", {})
+    if files.get("enabled", True) and files.get("sources") and files.get("destinations"):
+        fulls = files.get("full_schedules", {})
+        if isinstance(fulls, list):
+            fulls = {day: "22:00" for day in fulls}
+        slots["full"] = [(DAY_INDEX.get(d.strip().lower()), t) for d, t in fulls.items()]
+        slots["full"] = [s for s in slots["full"] if s[0] is not None]
+        slots["inc"] = [(None, t) for t in files.get("incremental_schedules", [])]
+
+    def valid(slot):
+        try:
+            datetime.strptime(slot[1], "%H:%M")
+            return True
+        except (TypeError, ValueError):
+            return False
+    return {kind: [s for s in items if valid(s)] for kind, items in slots.items()}
+
+
+def previous_run(slot: tuple, now: datetime) -> datetime:
+    """Última vez, até agora, em que o horário deveria ter disparado."""
+    day, text = slot
+    at = datetime.strptime(text, "%H:%M")
+    when = now.replace(hour=at.hour, minute=at.minute, second=0, microsecond=0)
+    if day is not None:
+        when -= timedelta(days=(now.weekday() - day) % 7)
+    return when if when <= now else when - timedelta(days=1 if day is None else 7)
+
+
+def next_run(conn: dict, now: datetime = None):
+    """Próximo backup agendado do perfil, ou None."""
+    now = now or datetime.now()
+    upcoming = [
+        previous_run(slot, now) + timedelta(days=1 if slot[0] is None else 7)
+        for items in schedule_slots(conn).values() for slot in items
+    ]
+    return min(upcoming) if upcoming else None
+
+
+def due_jobs(connections: List[dict], state: Dict[str, str], now: datetime) -> List[tuple]:
+    """
+    Retorna [(perfil, "db" | "full" | "inc")] a executar agora e atualiza `state`.
+
+    Horários perdidos com o computador desligado geram uma única execução ao voltar.
+    Um horário recém-criado só vale a partir da próxima ocorrência.
+    """
+    stamp = now.isoformat(timespec="seconds")
+    jobs, seen = [], set()
+    for conn in connections:
+        due = set()
+        for kind, items in schedule_slots(conn).items():
+            for slot in items:
+                key = f"{conn.get('name')}|{kind}|{slot[0]}|{slot[1]}"
+                seen.add(key)
+                if key not in state:
+                    state[key] = stamp
+                elif datetime.fromisoformat(state[key]) < previous_run(slot, now):
+                    due.add(kind)
+                    state[key] = stamp
+        if "full" in due:
+            due.discard("inc")
+        jobs += [(conn, kind) for kind in ("db", "full", "inc") if kind in due]
+    for key in set(state) - seen:
+        del state[key]
+    return jobs
 
 
 class ScheduleDaemon:
-    def __init__(self, orchestrator, config_mgr):
+    def __init__(self, orchestrator, config_mgr, state_path: str = None):
         self.orchestrator = orchestrator
         self.config_mgr = config_mgr
-        self.last_run_minute = None
+        self.state_path = state_path or os.path.join(base_dir(), "schedule_state.json")
 
     def start_loop(self):
         threading.Thread(target=self._loop, daemon=True, name="TimeDaemon").start()
 
+    def _load_state(self) -> dict:
+        try:
+            with open(self.state_path, encoding="utf-8") as fp:
+                state = json.load(fp)
+            for value in state.values():
+                datetime.fromisoformat(value)
+            return state
+        except FileNotFoundError:
+            return {}
+        except Exception as exc:
+            logging.error("Estado da agenda ilegível, recomeçando: %s", exc)
+            return {}
+
+    def tick(self, state: dict, now: datetime):
+        self.config_mgr.reload_if_changed()
+        before = dict(state)
+        for conn, kind in due_jobs(self.config_mgr.current_config.get("connections", []), state, now):
+            logging.info("Agenda: %s (%s)", conn.get("name"), kind)
+            if kind == "db":
+                self.orchestrator.execute_backup_batch([conn])
+            else:
+                self.orchestrator.execute_file_backup(conn, "full" if kind == "full" else "incremental")
+        if state != before:
+            with open(self.state_path + ".tmp", "w", encoding="utf-8") as fp:
+                json.dump(state, fp)
+            os.replace(self.state_path + ".tmp", self.state_path)
+
     def _loop(self):
+        state = self._load_state()
         while True:
             try:
-                cfg = self.config_mgr.current_config
-                connections = cfg.get("connections", [])
-                
-                now = datetime.now()
-                current_time = now.strftime("%H:%M")
-
-                if current_time != self.last_run_minute:
-                    self.last_run_minute = current_time
-                    
-                    # 1. Bancos de Dados (Agendamentos lógicos) - apenas se habilitado
-                    conns_to_run = [c for c in connections if current_time in c.get("schedules", []) and c.get("db_backup_enabled", True)]
-                    if conns_to_run:
-                        logging.info(f"Horário atingido ({current_time}). Agregação acionou {len(conns_to_run)} conexões de Banco de Dados.")
-                        self.orchestrator.execute_backup_batch(conns_to_run, is_manual=False)
-                        
-                    # 2. Arquivos Físicos (Agendamentos de arquivos) - apenas se habilitado
-                    for conn in connections:
-                        file_cfg = conn.get("file_backup", {})
-                        if not file_cfg.get("enabled", True):
-                            continue
-                            
-                        conn_dests = file_cfg.get("destinations", [])
-                        sources = file_cfg.get("sources", [])
-                        if not sources or not conn_dests:
-                            continue
-                            
-                        profile_name = conn.get("name", "arquivos")
-                        zstd_level = file_cfg.get("compression_level", 15)
-                        
-                        # Obtém cronograma Full e Incremental
-                        # full_schedules é um dicionário: {"Monday": "HH:MM", ...}
-                        full_scheds = file_cfg.get("full_schedules", {})
-                        inc_scheds = file_cfg.get("incremental_schedules", [])
-                        
-                        today_en = now.strftime("%A")
-                        
-                        # Mapeamento robusto de dias da semana em português/inglês para garantir compatibilidade
-                        day_map = {
-                            "segunda-feira": "Monday", "segunda": "Monday", "monday": "Monday",
-                            "terça-feira": "Tuesday", "terça": "Tuesday", "tuesday": "Tuesday",
-                            "quarta-feira": "Wednesday", "quarta": "Wednesday", "wednesday": "Wednesday",
-                            "quinta-feira": "Thursday", "quinta": "Thursday", "thursday": "Thursday",
-                            "sexta-feira": "Friday", "sexta": "Friday", "friday": "Friday",
-                            "sábado": "Saturday", "saturday": "Saturday",
-                            "domingo": "Sunday", "sunday": "Sunday"
-                        }
-                        
-                        # Traduz a chave do agendamento configurado
-                        today_full_time = None
-                        for day_key, time_val in full_scheds.items():
-                            if day_map.get(day_key.strip().lower()) == today_en:
-                                today_full_time = time_val
-                                break
-                        
-                        # Decisão inteligente de execução (Sem colisões, prioridade absoluta para FULL)
-                        should_run_full = (today_full_time == current_time)
-                        should_run_inc = (current_time in inc_scheds) and (today_full_time != current_time)
-                        
-                        if should_run_full or should_run_inc:
-                            backup_type = "full" if should_run_full else "incremental"
-                            logging.info(f"Horário atingido ({current_time}). Agendamento de Arquivos acionou Perfil '{profile_name}' ({backup_type.upper()}).")
-                            
-                            self.orchestrator.execute_file_backup(
-                                sources=sources,
-                                destinations=conn_dests,
-                                backup_type=backup_type,
-                                profile_name=profile_name,
-                                compression_level=zstd_level,
-                                retention_config=file_cfg,
-                                is_manual=False
-                            )
-                        
-            except Exception as e:
-                logging.error(f"Falha TimeDaemon: {e}")
-            time.sleep(30)
+                self.tick(state, datetime.now())
+            except Exception:
+                logging.exception("Falha na agenda")
+            time.sleep(20)

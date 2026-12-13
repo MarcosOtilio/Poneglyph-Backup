@@ -1,20 +1,12 @@
 import os
-import sys
 import time
-import shutil
 import tarfile
 import zstandard as zstd
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
-from src.core.security import SecurityManager
 from src.drivers.file_backup import FileBackupEngine
 
 
-def test_file_backup_engine_full(tmp_path, monkeypatch):
-    # Mock NTFS ACL protection so it runs in tests without needing elevated privileges
-    monkeypatch.setattr(SecurityManager, "apply_ntfs_protection", lambda self, path: None)
-
+def test_file_backup_engine_full(tmp_path):
     source_dir = tmp_path / "source"
     dest_dir = tmp_path / "dest"
     source_dir.mkdir()
@@ -52,9 +44,7 @@ def test_file_backup_engine_full(tmp_path, monkeypatch):
     assert len(files["file1.txt"]["sha256"]) == 64
 
 
-def test_file_backup_incremental_hybrid_heuristics(tmp_path, monkeypatch):
-    monkeypatch.setattr(SecurityManager, "apply_ntfs_protection", lambda self, path: None)
-
+def test_file_backup_incremental_hybrid_heuristics(tmp_path):
     source_dir = tmp_path / "source"
     dest_dir = tmp_path / "dest"
     source_dir.mkdir()
@@ -150,9 +140,7 @@ def test_file_backup_incremental_hybrid_heuristics(tmp_path, monkeypatch):
     os.remove(temp_tar_path)
 
 
-def test_stateless_restore_disaster_recovery(tmp_path, monkeypatch):
-    monkeypatch.setattr(SecurityManager, "apply_ntfs_protection", lambda self, path: None)
-
+def test_stateless_restore_disaster_recovery(tmp_path):
     source_dir = tmp_path / "source"
     dest_dir = tmp_path / "dest"
     restore_dir = tmp_path / "restore"

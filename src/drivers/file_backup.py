@@ -1,141 +1,216 @@
-import os
-import io
-import json
-import time
+import contextlib
 import hashlib
 import logging
+import os
+import re
+import shutil
+import stat
 import tarfile
-from datetime import datetime
-from typing import List, Dict, Tuple
+import time
+from datetime import datetime, timedelta
+from typing import Dict, List
+
 import zstandard as zstd
+
+from src.core.paths import file_package_name
 from src.core.security import SecurityManager
+from src.storage.package import CHUNK, deliver_package, manifest_member, open_package, read_manifest, write_package
+
+MANIFEST_NAME = "PONEGLYPH-FILE-MANIFEST.json"
+PACKAGE_NAME = re.compile(r"^poneglyph_files_(.+)_(\d{8}_\d{6})_(full|incremental)\.pgb-files$")
+# Sem um novo completo, uma cadeia de incrementais cresceria para sempre e a limpeza nunca teria o que apagar.
+MAX_CHAIN_AGE = timedelta(days=35)
+
+
+class _PackingReader:
+    """Entrega ao TAR exatamente `size` bytes e calcula o hash do que foi gravado, mesmo se o arquivo mudar."""
+
+    def __init__(self, fp, size: int):
+        self.fp, self.left = fp, size
+        self.digest = hashlib.sha256()
+        self.error = ""
+
+    def read(self, count: int = -1) -> bytes:
+        count = self.left if count < 0 else min(count, self.left)
+        data = b""
+        if not self.error:
+            try:
+                data = self.fp.read(count)
+            except OSError as exc:
+                self.error = str(exc)
+            if len(data) < count and not self.error:
+                self.error = "o arquivo diminuiu durante a leitura"
+        data += b"\0" * (count - len(data))
+        self.left -= count
+        self.digest.update(data)
+        return data
+
 
 class FileBackupEngine:
-    """
-    Motor isolado para Backup e Restauração de Arquivos e Pastas.
-    Utiliza compressão TAR + ZSTD em alto nível com suporte a Backups Incrementais Híbridos.
-    """
+    """Backup completo ou incremental de arquivos e pastas em pacotes .pgb-files (TAR + Zstandard)."""
+
     def __init__(self):
         self.security = SecurityManager()
+        self.problems: List[str] = []
+        self.backup_type = ""
 
     @staticmethod
     def calculate_sha256(filepath: str) -> str:
-        """Calcula de forma eficiente (em pedaços) o Hash SHA-256 de um arquivo."""
-        sha256 = hashlib.sha256()
-        try:
-            with open(filepath, "rb") as f:
-                for chunk in iter(lambda: f.read(65536), b""):
-                    sha256.update(chunk)
-            return sha256.hexdigest()
-        except OSError as e:
-            logging.error(f"Erro ao calcular SHA-256 para {filepath}: {e}")
-            raise
+        digest = hashlib.sha256()
+        with open(filepath, "rb") as fp:
+            for chunk in iter(lambda: fp.read(CHUNK), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
 
-    def read_manifest(self, pgb_files_path: str) -> dict:
-        """Lê o arquivo de estado PONEGLYPH-FILE-MANIFEST.json embutido no pacote sem descompactar tudo."""
-        if not os.path.exists(pgb_files_path):
-            raise FileNotFoundError(f"Pacote PGB-Files Inacessível: {pgb_files_path}")
+    def read_manifest(self, path: str) -> dict:
+        return read_manifest(path, MANIFEST_NAME)
 
-        temp_tar_path = os.path.join(os.path.dirname(pgb_files_path), "temp_manifest_file_read.tar")
-        try:
-            dctx = zstd.ZstdDecompressor()
-            with open(pgb_files_path, 'rb') as f_in:
-                with open(temp_tar_path, 'wb') as f_out:
-                    dctx.copy_stream(f_in, f_out)
+    # ------------------------------------------------------------------ cadeias
 
-            with tarfile.open(temp_tar_path, "r") as tar:
-                try:
-                    member = tar.getmember("PONEGLYPH-FILE-MANIFEST.json")
-                except KeyError:
-                    return {}
-
-                manifest_file = tar.extractfile(member)
-                if not manifest_file:
-                    return {}
-                return json.loads(manifest_file.read().decode("utf-8"))
-        except tarfile.ReadError:
-            return {}
-        finally:
-            if os.path.exists(temp_tar_path):
-                try:
-                    os.remove(temp_tar_path)
-                except Exception:
-                    pass
-
-    def find_latest_manifest(self, destination_dirs: List[str]) -> Tuple[dict, str]:
+    @staticmethod
+    def discover_restore_points(directory: str, profile_names: List[str] = None) -> Dict[str, List[dict]]:
         """
-        Varre os diretórios de destino para encontrar o pacote .pgb-files mais recente,
-        retornando seu manifesto e o caminho físico do pacote.
+        Agrupa os pacotes da pasta em cadeias: um completo e os incrementais seguintes do mesmo perfil.
+
+        Usa só os nomes dos arquivos, então é rápido mesmo com pacotes grandes.
         """
+        if not os.path.isdir(directory):
+            raise FileNotFoundError(f"Pasta não encontrada: {directory}")
+
+        wanted = None if profile_names is None else {file_package_name(n) for n in profile_names}
         packages = []
-        for dest in destination_dirs:
-            if not os.path.exists(dest):
+        for name in os.listdir(directory):
+            match = PACKAGE_NAME.match(name)
+            if not match or (wanted is not None and match.group(1) not in wanted):
                 continue
-            for f in os.listdir(dest):
-                if f.endswith(".pgb-files"):
-                    full_path = os.path.join(dest, f)
-                    try:
-                        manifest = self.read_manifest(full_path)
-                        if manifest and "chain_id" in manifest and "timestamp" in manifest:
-                            packages.append((manifest, full_path))
-                    except Exception as e:
-                        logging.warning(f"Ignorando pacote {f} com erro no manifesto: {e}")
-        
-        if not packages:
-            return {}, ""
-            
-        # Ordena pelo timestamp decrescente (mais recente primeiro)
-        packages.sort(key=lambda x: x[0]["timestamp"], reverse=True)
-        return packages[0]
+            try:
+                when = datetime.strptime(match.group(2), "%Y%m%d_%H%M%S")
+            except ValueError:
+                continue
+            packages.append({
+                "package_path": os.path.join(directory, name),
+                "filename": name,
+                "profile": match.group(1),
+                "backup_type": match.group(3),
+                "stamp": match.group(2),
+                "timestamp": when.timestamp(),
+            })
+        # No mesmo segundo, o completo vem antes do incremental.
+        packages.sort(key=lambda p: (p["profile"], p["stamp"], p["backup_type"] != "full"))
 
-    def _process_single_file(self, filepath: str, rel_path: str, backup_type: str, last_manifest_files: dict, new_manifest: dict, files_to_pack: list):
-        try:
-            current_size = os.path.getsize(filepath)
-            current_mtime = os.path.getmtime(filepath)
-        except OSError as e:
-            logging.warning(f"Arquivo ilegível/inacessível ignorado: {filepath}. Erro: {e}")
+        chains: Dict[str, List[dict]] = {}
+        current = {}
+        for package in packages:
+            profile = package["profile"]
+            if package["backup_type"] == "full" or profile not in current:
+                current[profile] = f"{profile}|{package['stamp']}"
+            package["chain_id"] = current[profile]
+            chains.setdefault(current[profile], []).append(package)
+        return chains
+
+    def _find_base(self, destinations: List[str], profile_name: str, now: datetime) -> dict:
+        """
+        Manifesto do último pacote do perfil, se ele servir de base para um incremental.
+
+        Todo destino acessível precisa ter a cadeia inteira; senão a restauração a partir dele falharia.
+        """
+        latest = []
+        for dest in destinations:
+            if not os.path.isdir(dest):
+                continue
+            chains = list(self.discover_restore_points(dest, [profile_name]).values())
+            latest.append(chains[-1] if chains else [])
+        if not latest or not latest[0]:
+            return {}
+        names = [p["filename"] for p in latest[0]]
+        if any([p["filename"] for p in chain] != names for chain in latest[1:]):
+            logging.info("Os destinos não têm a mesma sequência de backups. Será feito um completo.")
+            return {}
+        first, last = latest[0][0], latest[0][-1]
+        if first["backup_type"] != "full" or now - datetime.fromtimestamp(first["timestamp"]) > MAX_CHAIN_AGE:
+            return {}
+        manifest = self.read_manifest(last["package_path"])
+        # Versões 2.x podiam encadear o incremental no backup de outro perfil.
+        if manifest.get("chain_id") != f"full_chain_{first['stamp']}":
+            return {}
+        return manifest
+
+    # ------------------------------------------------------------------- backup
+
+    @staticmethod
+    def _label_sources(sources: List[str]) -> List[tuple]:
+        """Dá a cada origem uma pasta própria no pacote; origens de mesmo nome não podem se sobrescrever."""
+        if len(sources) == 1:
+            return [(sources[0], "")]
+        labeled, used = [], set()
+        for source in sources:
+            base = os.path.basename(source.rstrip("\\/")) or source[0]
+            label, n = base, 2
+            while label.lower() in used:
+                label, n = f"{base} ({n})", n + 1
+            used.add(label.lower())
+            labeled.append((source, label))
+        return labeled
+
+    def _scan(self, source: str, label: str, skip_dirs: set):
+        """Gera (caminho, caminho no pacote) de cada arquivo da origem."""
+        if os.path.isfile(source):
+            yield source, label or os.path.basename(source)
             return
 
-        should_pack = False
-        file_sha256 = ""
+        def on_error(exc):
+            # Junções antigas do Windows ("Application Data" etc.) negam acesso de propósito.
+            with contextlib.suppress(OSError):
+                if getattr(os.lstat(exc.filename), "st_reparse_tag", 0) == stat.IO_REPARSE_TAG_MOUNT_POINT:
+                    return
+            self.problems.append(f"Pasta inacessível: {exc.filename} ({exc.strerror})")
 
-        if backup_type == "full":
-            should_pack = True
-        else:
-            # Lógica Incremental Híbrida (Heurística)
-            if rel_path in last_manifest_files:
-                last_file_state = last_manifest_files[rel_path]
-                last_size = last_file_state.get("size")
-                last_mtime = last_file_state.get("mtime")
-                last_sha256 = last_file_state.get("sha256")
+        for root, _dirs, files in os.walk(source, onerror=on_error):
+            inside_destination = os.path.normcase(os.path.abspath(root)) in skip_dirs
+            for name in files:
+                # O destino pode estar dentro da origem: não fazer backup dos próprios backups.
+                if inside_destination and name.startswith("poneglyph_"):
+                    continue
+                path = os.path.join(root, name)
+                rel = os.path.relpath(path, source).replace("\\", "/")
+                yield path, f"{label}/{rel}" if label else rel
 
-                # Passo Rápido
-                if current_size == last_size and current_mtime == last_mtime:
-                    should_pack = False
-                    file_sha256 = last_sha256
-                else:
-                    # Passo Seguro (Tira-teima)
-                    file_sha256 = self.calculate_sha256(filepath)
-                    if file_sha256 != last_sha256:
-                        should_pack = True
-                    else:
-                        should_pack = False
-            else:
-                # Arquivo novo
-                should_pack = True
+    def _pack_file(self, tar: tarfile.TarFile, path: str, rel: str, last: dict) -> dict:
+        """Grava o arquivo no pacote se for novo ou tiver mudado. Retorna a entrada dele no manifesto."""
+        try:
+            info = os.stat(path)
+            if last and info.st_size == last["size"]:
+                if info.st_mtime == last["mtime"]:
+                    return last
+                if self.calculate_sha256(path) == last["sha256"]:
+                    return dict(last, mtime=info.st_mtime)
+            fp = open(path, "rb")
+        except OSError as exc:
+            self.problems.append(f"Arquivo não copiado: {path} ({exc.strerror or exc})")
+            return last  # a versão do backup anterior continua restaurável
 
-        # Calcula SHA-256 se for empacotado e ainda não calculado
-        if should_pack and not file_sha256:
-            file_sha256 = self.calculate_sha256(filepath)
+        with fp:
+            info = os.fstat(fp.fileno())
+            member = tarfile.TarInfo(rel)
+            member.size, member.mtime = info.st_size, info.st_mtime
+            reader = _PackingReader(fp, info.st_size)
+            tar.addfile(member, reader)
+        if reader.error:
+            self.problems.append(f"Arquivo não copiado por inteiro: {path} ({reader.error})")
+            return last
+        return {"size": info.st_size, "mtime": info.st_mtime, "sha256": reader.digest.hexdigest()}
 
-        new_manifest["files"][rel_path] = {
-            "size": current_size,
-            "mtime": current_mtime,
-            "sha256": file_sha256
-        }
-
-        if should_pack:
-            files_to_pack.append((filepath, rel_path))
+    @staticmethod
+    def _working_folder(destinations: List[str]) -> str:
+        for dest in destinations:
+            with contextlib.suppress(OSError):
+                os.makedirs(dest, exist_ok=True)
+                probe = os.path.join(dest, "poneglyph_teste.tmp")
+                with open(probe, "wb"):
+                    pass
+                os.remove(probe)
+                return dest
+        raise OSError("Nenhum destino está acessível para gravação: " + ", ".join(destinations))
 
     def execute_backup(
         self,
@@ -144,226 +219,149 @@ class FileBackupEngine:
         backup_type: str = "full",
         profile_name: str = "files",
         compression_level: int = 15,
-        source_dir: str = None
+        source_dir: str = None,
     ) -> List[str]:
         """
-        Realiza o backup de arquivos (Full ou Incremental Híbrido) a partir de uma lista de origens.
-        Empacota novos/modificados, cria o manifesto interno e aplica ACLs no destino.
+        Grava o pacote em cada destino e retorna os caminhos.
+
+        O que ficou de fora é listado em self.problems; self.backup_type diz se o incremental virou completo.
         """
-        if not sources and source_dir:
-            sources = [source_dir]
-
+        self.problems = []
+        sources = [os.path.abspath(s) for s in (sources or ([source_dir] if source_dir else []))]
         if not sources:
-            raise ValueError("Pelo menos uma origem (pasta ou arquivo) deve ser fornecida.")
+            raise ValueError("Escolha pelo menos uma pasta ou arquivo de origem.")
         if not destinations:
-            raise ValueError("Pelo menos um destino de armazenamento deve ser fornecido.")
-
-        sources = [os.path.abspath(s) for s in sources if os.path.exists(s)]
-        if not sources:
-            raise FileNotFoundError("Nenhuma das origens especificadas existe no disco.")
+            raise ValueError("Escolha pelo menos um destino.")
+        if not any(os.path.exists(s) for s in sources):
+            raise FileNotFoundError("Nenhuma das origens foi encontrada: " + ", ".join(sources))
 
         timestamp = time.time()
-        timestamp_str = datetime.fromtimestamp(timestamp).strftime("%Y%m%d_%H%M%S")
+        now = datetime.fromtimestamp(timestamp)
+        stamp = now.strftime("%Y%m%d_%H%M%S")
+        base = self._find_base(destinations, profile_name, now) if backup_type == "incremental" else {}
+        self.backup_type = backup_type = "incremental" if base else "full"
+        last_files = base.get("files", {})
 
-        last_manifest = {}
-        last_package_path = ""
-        
-        if backup_type == "incremental":
-            last_manifest, last_package_path = self.find_latest_manifest(destinations)
-            if not last_manifest:
-                logging.warning("Nenhum backup base encontrado. Revertendo para backup FULL.")
-                backup_type = "full"
-
-        if backup_type == "full":
-            chain_id = f"full_chain_{timestamp_str}"
-            backup_id = f"full_{timestamp_str}"
-        else:
-            chain_id = last_manifest["chain_id"]
-            backup_id = f"inc_{timestamp_str}"
-
-        logging.info(f"File Backup: {backup_type.upper()} | ID: {backup_id} | Cadeia: {chain_id}")
-
-        new_manifest = {
-            "backup_id": backup_id,
-            "chain_id": chain_id,
+        manifest = {
+            "backup_id": f"{'inc' if base else 'full'}_{stamp}",
+            "chain_id": base["chain_id"] if base else f"full_chain_{stamp}",
             "backup_type": backup_type,
             "timestamp": timestamp,
-            "files": {}
+            "profile": profile_name,
+            "files": {},
         }
-
-        # Diretório temporário para a montagem do TAR
-        base_temp_dir = destinations[0]
-        if not os.path.exists(base_temp_dir):
-            os.makedirs(base_temp_dir, exist_ok=True)
-
-        temp_tar_path = os.path.join(base_temp_dir, f"poneglyph_files_{profile_name}_temp.tar")
-        temp_pgb_path = os.path.join(base_temp_dir, f"poneglyph_files_{profile_name}_temp.pgb.tmp")
-
-        files_to_pack = []
-        last_manifest_files = last_manifest.get("files", {})
-
-        # Varredura recursiva de arquivos nas origens
-        for source in sources:
-            if os.path.isdir(source):
-                # Varre a pasta recursivamente
-                for root, dirs, files in os.walk(source):
-                    for file in files:
-                        filepath = os.path.join(root, file)
-                        if len(sources) == 1:
-                            # Se for apenas uma origem pasta, comporta-se exatamente como antes
-                            rel_path = os.path.relpath(filepath, source).replace("\\", "/")
-                        else:
-                            # O rel_path precisa preservar a pasta raiz para evitar conflitos na extração sequencial
-                            rel_path = os.path.relpath(filepath, os.path.dirname(source)).replace("\\", "/")
-                        self._process_single_file(filepath, rel_path, backup_type, last_manifest_files, new_manifest, files_to_pack)
-            elif os.path.isfile(source):
-                # Varre arquivo único
-                filepath = source
-                rel_path = os.path.basename(source)
-                self._process_single_file(filepath, rel_path, backup_type, last_manifest_files, new_manifest, files_to_pack)
-
-        # Criação do TAR e compressão ZSTD
+        skip_dirs = {os.path.normcase(os.path.abspath(d)) for d in destinations}
+        filename = f"poneglyph_files_{file_package_name(profile_name)}_{stamp}_{backup_type}.pgb-files"
+        folder = self._working_folder(destinations)
+        body = os.path.join(folder, filename + ".body.tmp")
+        package = os.path.join(folder, filename + ".package.tmp")
         try:
-            with tarfile.open(temp_tar_path, "w") as tar:
-                for filepath, rel_path in files_to_pack:
-                    tar.add(filepath, arcname=rel_path)
-                
-                # Injeta manifesto JSON autodescritivo na raiz do contêiner
-                manifest_bytes = json.dumps(new_manifest, ensure_ascii=False, indent=4).encode("utf-8")
-                manifest_info = tarfile.TarInfo("PONEGLYPH-FILE-MANIFEST.json")
-                manifest_info.size = len(manifest_bytes)
-                tar.addfile(manifest_info, io.BytesIO(manifest_bytes))
+            with write_package(body, compression_level) as tar:
+                for source, label in self._label_sources(sources):
+                    if not os.path.exists(source):
+                        self.problems.append(f"Origem não encontrada: {source}")
+                        manifest["files"].update(
+                            {k: v for k, v in last_files.items() if label and (k == label or k.startswith(label + "/"))}
+                        )
+                        continue
+                    for path, rel in self._scan(source, label, skip_dirs):
+                        entry = self._pack_file(tar, path, rel, last_files.get(rel, {}))
+                        if entry:
+                            manifest["files"][rel] = entry
 
-            logging.info(f"Stream ZSTD inicializado (Level {compression_level} - Alto).")
-            cctx = zstd.ZstdCompressor(level=compression_level)
-            with open(temp_tar_path, 'rb') as f_in:
-                with open(temp_pgb_path, 'wb') as f_out:
-                    cctx.copy_stream(f_in, f_out)
+            # O manifesto só fica pronto agora, mas vai na frente para ser lido sem percorrer o pacote todo.
+            # Quadros Zstandard concatenados formam um único TAR válido.
+            info, data = manifest_member(MANIFEST_NAME, manifest)
+            head = info.tobuf() + data + b"\0" * (-len(data) % tarfile.BLOCKSIZE)
+            with open(package, "wb") as out, open(body, "rb") as src:
+                out.write(zstd.ZstdCompressor(level=3, write_checksum=True).compress(head))
+                shutil.copyfileobj(src, out, CHUNK)
+            os.remove(body)
 
-            final_paths = []
-            filename = f"poneglyph_files_{profile_name}_{timestamp_str}_{backup_type}.pgb-files"
-
-            for dest_dir in destinations:
-                if not os.path.exists(dest_dir):
-                    os.makedirs(dest_dir, exist_ok=True)
-                
-                final_path = os.path.join(dest_dir, filename)
-                import shutil
-                shutil.copy2(temp_pgb_path, final_path)
-                
-                # Aplica as ACLs NTFS anti-ransomware
-                self.security.apply_ntfs_protection(final_path)
-                final_paths.append(final_path)
-                logging.info(f"Transporte de arquivo protegido concluído em: {final_path}")
-
-            return final_paths
-
+            paths, problems = deliver_package(package, destinations, filename, self.security)
+            self.problems += problems
+            return paths
         finally:
-            if os.path.exists(temp_tar_path):
-                os.remove(temp_tar_path)
-            if os.path.exists(temp_pgb_path):
-                os.remove(temp_pgb_path)
+            for path in (body, package):
+                with contextlib.suppress(OSError):
+                    os.remove(path)
 
-    def discover_restore_points(self, directory: str) -> Dict[str, List[dict]]:
-        """
-        Escaneia um diretório e agrupa todos os pacotes .pgb-files por chain_id,
-        ordenando-os de forma ascendente pelo timestamp.
-        """
-        if not os.path.exists(directory):
-            raise FileNotFoundError(f"Diretório de descoberta não existe: {directory}")
-
-        chains = {}
-        for f in os.listdir(directory):
-            if f.endswith(".pgb-files"):
-                filepath = os.path.join(directory, f)
-                try:
-                    manifest = self.read_manifest(filepath)
-                    if manifest and "chain_id" in manifest and "timestamp" in manifest:
-                        chain_id = manifest["chain_id"]
-                        if chain_id not in chains:
-                            chains[chain_id] = []
-                        chains[chain_id].append({
-                            "package_path": filepath,
-                            "filename": f,
-                            "backup_id": manifest.get("backup_id", ""),
-                            "chain_id": chain_id,
-                            "backup_type": manifest.get("backup_type", "full"),
-                            "timestamp": manifest["timestamp"]
-                        })
-                except Exception as e:
-                    logging.warning(f"Ignorando pacote corrompido ou inválido no restore discovery {f}: {e}")
-
-        # Ordenação cronológica de cada cadeia
-        for chain_id in chains:
-            chains[chain_id].sort(key=lambda x: x["timestamp"])
-
-        return chains
+    # ------------------------------------------------------------------ restore
 
     def execute_restore(self, target_package_path: str, packages_dir: str, destination_dir: str, status_callback=None):
         """
-        Restaura de forma stateless um ponto de restauração selecionado.
-        Extrai o backup Full base e sequencialmente aplica todos os incrementais da cadeia até a data alvo.
+        Restaura os arquivos como estavam no ponto escolhido e confere cada um pelo hash.
+
+        Percorre a cadeia do mais novo para o mais antigo, gravando só a versão certa de cada arquivo.
         """
-        if not os.path.exists(target_package_path):
-            raise FileNotFoundError(f"Pacote selecionado inexistente: {target_package_path}")
+        manifest = self.read_manifest(target_package_path)
+        if "files" not in manifest:
+            raise ValueError("O pacote escolhido não tem um índice de arquivos válido.")
 
-        target_manifest = self.read_manifest(target_package_path)
-        if not target_manifest or "chain_id" not in target_manifest or "timestamp" not in target_manifest:
-            raise ValueError("O pacote selecionado não possui um manifesto operacional válido.")
+        target_name = os.path.basename(target_package_path)
+        chain = next(
+            (c for c in self.discover_restore_points(packages_dir).values() if any(p["filename"] == target_name for p in c)),
+            None,
+        )
+        if chain is None:
+            raise ValueError("O pacote escolhido não está na pasta informada.")
+        chain = chain[: [p["filename"] for p in chain].index(target_name) + 1]
 
-        chain_id = target_manifest["chain_id"]
-        target_timestamp = target_manifest["timestamp"]
+        root = os.path.realpath(destination_dir)
+        os.makedirs(root, exist_ok=True)
+        pending = {name: entry["sha256"] for name, entry in manifest["files"].items()}
+        restored, errors, correct = set(), [], 0
+        partial = os.path.join(root, "poneglyph_restore.tmp")
 
-        chains = self.discover_restore_points(packages_dir)
-        chain_packages = chains.get(chain_id, [])
+        try:
+            for index, package in enumerate(reversed(chain), 1):
+                if not pending:
+                    break
+                if status_callback:
+                    status_callback("PROGRESS", f"Restaurando: pacote {index} de {len(chain)}")
+                try:
+                    with open_package(package["package_path"]) as tar:
+                        for member in tar:
+                            if not member.isfile() or member.name not in pending:
+                                continue
+                            path = os.path.realpath(os.path.join(root, member.name))
+                            if os.path.commonpath([root, path]) != root:
+                                errors.append(f"{member.name}: caminho fora da pasta de destino")
+                                del pending[member.name]
+                                continue
+                            digest = hashlib.sha256()
+                            try:
+                                with open(partial, "wb") as out:
+                                    stream = tar.extractfile(member)
+                                    for chunk in iter(lambda: stream.read(CHUNK), b""):
+                                        digest.update(chunk)
+                                        out.write(chunk)
+                                matches = digest.hexdigest() == pending[member.name]
+                                # Se não confere, guarda mesmo assim e continua procurando a versão certa.
+                                if matches or member.name not in restored:
+                                    os.makedirs(os.path.dirname(path), exist_ok=True)
+                                    os.replace(partial, path)
+                                    os.utime(path, (member.mtime, member.mtime))
+                                    restored.add(member.name)
+                                if matches:
+                                    correct += 1
+                                    del pending[member.name]
+                            except OSError as exc:
+                                errors.append(f"{member.name}: {exc.strerror or exc}")
+                                del pending[member.name]
+                except (tarfile.TarError, zstd.ZstdError, EOFError) as exc:
+                    errors.append(f"Pacote danificado {package['filename']}: {exc}")
+        finally:
+            with contextlib.suppress(OSError):
+                os.remove(partial)
 
-        if not chain_packages:
-            raise ValueError(f"Cadeia de backups {chain_id} ausente na pasta fornecida.")
-
-        # Filtra e mantém apenas os pacotes da cadeia que sejam anteriores ou iguais à data alvo
-        packages_to_restore = [pkg for pkg in chain_packages if pkg["timestamp"] <= target_timestamp]
-
-        if not packages_to_restore or packages_to_restore[0]["backup_type"] != "full":
-            raise ValueError("Não foi possível localizar o backup FULL fundador da cadeia selecionada.")
-
-        logging.info(f"Disaster Recovery Stateless iniciado. Cadeia: {chain_id} | Total pacotes: {len(packages_to_restore)}")
-        if status_callback:
-            status_callback("PROGRESS", f"Iniciando extração sequencial de {len(packages_to_restore)} pacotes...")
-
-        os.makedirs(destination_dir, exist_ok=True)
-
-        for idx, pkg in enumerate(packages_to_restore):
-            pkg_path = pkg["package_path"]
-            pkg_type = pkg["backup_type"].upper()
-            pkg_id = pkg["backup_id"]
-
-            logging.info(f"Aplicando pacote [{idx+1}/{len(packages_to_restore)}]: {pkg_id} ({pkg_type})")
-            if status_callback:
-                status_callback("PROGRESS", f"Extraindo [{idx+1}/{len(packages_to_restore)}]: {pkg_id} ({pkg_type})...")
-
-            temp_tar_path = os.path.join(destination_dir, f"temp_restore_{idx}.tar")
-            try:
-                # Reverte a compressão ZSTD
-                dctx = zstd.ZstdDecompressor()
-                with open(pkg_path, 'rb') as f_in:
-                    with open(temp_tar_path, 'wb') as f_out:
-                        dctx.copy_stream(f_in, f_out)
-
-                # Extrai os membros do TAR sobrescrevendo os antigos (ignora o manifesto interno)
-                with tarfile.open(temp_tar_path, "r") as tar:
-                    members = [m for m in tar.getmembers() if m.name != "PONEGLYPH-FILE-MANIFEST.json"]
-                    tar.extractall(path=destination_dir, members=members)
-
-            except Exception as e:
-                logging.error(f"Erro catastrófico ao restaurar pacote {pkg_id}: {e}")
-                raise Exception(f"Restauração abortada por falha na extração de {pkg_id}: {e}")
-            finally:
-                if os.path.exists(temp_tar_path):
-                    try:
-                        os.remove(temp_tar_path)
-                    except Exception:
-                        pass
-
-        logging.info("Restauração física de arquivos concluída com sucesso absoluto.")
-        if status_callback:
-            status_callback("STANDBY", "Restauração de arquivos concluída com sucesso.")
+        errors += [
+            f"{name}: " + ("restaurado, mas o conteúdo difere do registrado" if name in restored else "não encontrado nos pacotes")
+            for name in pending
+        ]
+        if errors:
+            extra = f"\n... e mais {len(errors) - 50}" if len(errors) > 50 else ""
+            raise RuntimeError(
+                f"{correct} de {len(manifest['files'])} arquivos restaurados corretamente. "
+                "Problemas:\n" + "\n".join(errors[:50]) + extra
+            )

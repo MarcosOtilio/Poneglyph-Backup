@@ -1,13 +1,14 @@
+import ctypes
 import logging
+import os
 import winreg
+
 from cryptography.fernet import Fernet
 
+
 class SecurityManager:
-    """
-    Gerenciador de Segurança e Criptografia do Poneglyph Backup.
-    Lida com chaves simétricas (Fernet) armazenadas no Registro do Windows (Regedit)
-    para proteção de credenciais e logs locais, blindando contra vazamento do config.json.
-    """
+    """Criptografia das credenciais e permissões NTFS dos arquivos do app."""
+
     REGISTRY_PATH = r"Software\PoneglyphBackup"
     KEY_NAME = "MasterKey"
 
@@ -16,83 +17,99 @@ class SecurityManager:
         self._initialize_key()
 
     def _initialize_key(self):
-        """Inicializa ou recupera a Master Key do Registro do Windows."""
         try:
-            # Tenta abrir a chave na Local Machine (Exige Admin)
-            key = winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH, 0, winreg.KEY_READ)
-            master_key, _ = winreg.QueryValueEx(key, self.KEY_NAME)
-            winreg.CloseKey(key)
-            self._fernet = Fernet(master_key.encode('utf-8'))
-            logging.info("Master Key recuperada com sucesso do Registro do Windows.")
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH, 0, winreg.KEY_READ) as key:
+                master_key, _ = winreg.QueryValueEx(key, self.KEY_NAME)
         except FileNotFoundError:
-            # Chave não existe, gera uma nova e armazena
-            logging.warning("Master Key não encontrada. Gerando nova chave...")
-            new_key = Fernet.generate_key()
-            self._fernet = Fernet(new_key)
-            
-            # Cria o caminho no registro e salva de forma persistente (Exige Admin)
-            key = winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH)
-            winreg.SetValueEx(key, self.KEY_NAME, 0, winreg.REG_SZ, new_key.decode('utf-8'))
-            winreg.CloseKey(key)
-            logging.info("Nova Master Key gerada e salva no Regedit com sucesso.")
+            logging.warning("Chave mestra não encontrada. Gerando uma nova.")
+            master_key = Fernet.generate_key().decode("ascii")
+            with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH):
+                pass
+            # Restringe antes de gravar, para a chave nunca ficar legível por usuários comuns.
+            self._restrict_registry_key()
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH, 0, winreg.KEY_SET_VALUE) as key:
+                winreg.SetValueEx(key, self.KEY_NAME, 0, winreg.REG_SZ, master_key)
+        else:
+            # Instalações 2.x deixaram a chave legível por qualquer usuário da máquina.
+            self._restrict_registry_key()
+        self._fernet = Fernet(master_key.encode("ascii"))
+
+    def _restrict_registry_key(self):
+        import win32api
+        import win32con
+        import win32security
+
+        try:
+            dacl = win32security.ACL()
+            for sid_type in (win32security.WinLocalSystemSid, win32security.WinBuiltinAdministratorsSid):
+                sid = win32security.CreateWellKnownSid(sid_type, None)
+                dacl.AddAccessAllowedAceEx(
+                    win32security.ACL_REVISION, win32con.CONTAINER_INHERIT_ACE, win32con.KEY_ALL_ACCESS, sid
+                )
+            handle = win32api.RegOpenKeyEx(
+                win32con.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH, 0, win32con.READ_CONTROL | win32con.WRITE_DAC
+            )
+            try:
+                win32security.SetSecurityInfo(
+                    handle,
+                    win32security.SE_REGISTRY_KEY,
+                    win32security.DACL_SECURITY_INFORMATION | win32security.PROTECTED_DACL_SECURITY_INFORMATION,
+                    None, None, dacl, None,
+                )
+            finally:
+                win32api.RegCloseKey(handle)
+        except Exception as exc:
+            logging.error("Não foi possível restringir o acesso à chave mestra: %s", exc)
 
     def encrypt_data(self, plaintext: str) -> str:
-        """Cifra uma string limpa (ex: Senhas, Connection Strings, Logs)."""
         if not plaintext:
             return ""
-        return self._fernet.encrypt(plaintext.encode('utf-8')).decode('utf-8')
+        return self._fernet.encrypt(plaintext.encode("utf-8")).decode("utf-8")
 
     def decrypt_data(self, ciphertext: str) -> str:
-        """Decifra uma string previamente protegida pela ferramenta."""
         if not ciphertext:
             return ""
         try:
-            return self._fernet.decrypt(ciphertext.encode('utf-8')).decode('utf-8')
-        except Exception as e:
-            logging.error(f"Falha critica de decifragem: {e}")
-            raise ValueError("Falha na decifragem: Chave inválida ou dados corrompidos.")
-            
-    def apply_ntfs_protection(self, backup_filepath: str):
+            return self._fernet.decrypt(ciphertext.encode("utf-8")).decode("utf-8")
+        except Exception:
+            raise ValueError(
+                "Não foi possível ler a senha salva: ela foi gravada em outro computador. Digite a senha novamente."
+            )
+
+    def apply_ntfs_protection(self, path: str, allow_services: bool = False) -> bool:
         """
-        Modifica ACLs via Win32 API para proteger o arquivo final contra exclusões
-        (Anti-Ransomware). Concede Full Control apenas para SYSTEM e Administradores.
-        Aplica a flag READ-ONLY e destrói permissões herdadas de usuários comuns.
-        
-        NOTA: A proteção é IGNORADA em caminhos de rede (UNC), pois:
-        - Os SIDs locais (SYSTEM/Admins) não existem no servidor remoto
-        - Shares SMB possuem seu próprio controle de permissões
-        - Aplicar DACL restritiva em rede causa PermissionError ao tentar ler o arquivo
+        Deixa o arquivo ou pasta acessível só ao SYSTEM e aos Administradores.
+
+        allow_services inclui as contas de serviço do Windows: o próprio SQL Server grava e lê os dumps.
+        Retorna False onde não há ACL local (rede, FAT32/exFAT); o backup continua válido nesses destinos.
         """
-        # Detecta caminho de rede (UNC: \\server\share ou //server/share)
-        normalized = backup_filepath.replace('/', '\\')
-        if normalized.startswith('\\\\'):
-            logging.info(f"Caminho de rede detectado. Proteção ACL ignorada (gerida pelo servidor SMB): {backup_filepath}")
-            return
-        
-        import win32security
+        drive = os.path.splitdrive(os.path.abspath(path))[0]
+        if drive.startswith("\\\\") or ctypes.windll.kernel32.GetDriveTypeW(drive + "\\") == 4:  # DRIVE_REMOTE
+            logging.info("Destino em rede: permissões geridas pelo servidor: %s", path)
+            return False
+
         import ntsecuritycon as con
-        
+        import win32security
+
         try:
-            # SIDs Nativos Fundacionais (Well-known SIDs Windows independente do Idioma do SO)
-            system_sid = win32security.CreateWellKnownSid(win32security.WinLocalSystemSid, None)
-            admins_sid = win32security.CreateWellKnownSid(win32security.WinBuiltinAdministratorsSid, None)
-            
-            # Instancia uma DACL (Access Control List) completamente vazia e hostil
+            sids = [
+                win32security.CreateWellKnownSid(win32security.WinLocalSystemSid, None),
+                win32security.CreateWellKnownSid(win32security.WinBuiltinAdministratorsSid, None),
+            ]
+            if allow_services:
+                # NT SERVICE\ALL SERVICES, LOCAL SERVICE e NETWORK SERVICE
+                sids += [win32security.ConvertStringSidToSid(s) for s in ("S-1-5-80-0", "S-1-5-19", "S-1-5-20")]
+            flags = con.OBJECT_INHERIT_ACE | con.CONTAINER_INHERIT_ACE if os.path.isdir(path) else 0
             dacl = win32security.ACL()
-            
-            # Concede o trono aos dois SIDs absolutos
-            dacl.AddAccessAllowedAce(win32security.ACL_REVISION, con.FILE_ALL_ACCESS, system_sid)
-            dacl.AddAccessAllowedAce(win32security.ACL_REVISION, con.FILE_ALL_ACCESS, admins_sid)
-            
-            # Aplica de fato a nova tabela com PROTECTED_DACL_SECURITY_INFORMATION
-            # (Desliga a herança de pastas pais que normalmente permitem a exclusão por usuários do diretório)
+            for sid in sids:
+                dacl.AddAccessAllowedAceEx(win32security.ACL_REVISION, flags, con.FILE_ALL_ACCESS, sid)
             win32security.SetNamedSecurityInfo(
-                backup_filepath,
+                path,
                 win32security.SE_FILE_OBJECT,
                 win32security.DACL_SECURITY_INFORMATION | win32security.PROTECTED_DACL_SECURITY_INFORMATION,
-                None, None, dacl, None
+                None, None, dacl, None,
             )
-            logging.info(f"Proteção Win32 ACL Anti-Ransomware trancada com sucesso: {backup_filepath}")
-        except Exception as e:
-            logging.error(f"Falha catastrófica ao blindar acesso NTFS via Win32 API: {e}")
-            raise PermissionError("UAC Privileges Ausentes. Falha de execução crítica de Sistema.")
+            return True
+        except Exception as exc:
+            logging.warning("Não foi possível restringir o acesso a %s: %s", path, exc)
+            return False

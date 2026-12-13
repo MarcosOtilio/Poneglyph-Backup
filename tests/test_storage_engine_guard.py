@@ -1,15 +1,7 @@
-import os
-import sys
-
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
-from src.core.security import SecurityManager
 from src.storage.local import LocalStorageEngine
 
 
-def test_pgb_manifest_records_source_engine(tmp_path, monkeypatch):
-    monkeypatch.setattr(SecurityManager, "apply_ntfs_protection", lambda self, path: None)
-    
+def test_pgb_manifest_records_source_engine(tmp_path):
     source = tmp_path / "poneglyph_App_0_0_temp.bak"
     source.write_bytes(b"fake mongo archive payload")
     destination = tmp_path / "dest"

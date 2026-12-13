@@ -91,7 +91,7 @@ class StartupManager:
         return self.sync_startup(enabled=enabled, start_minimized=start_minimized)
 
     def _is_packaged_runtime(self):
-        return bool(getattr(sys, "frozen", False) or globals().get("__compiled__"))
+        return bool(getattr(sys, "frozen", False))
 
     def _get_executable_path(self):
         return str(Path(sys.executable).resolve())

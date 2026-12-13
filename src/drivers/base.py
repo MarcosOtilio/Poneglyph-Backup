@@ -1,33 +1,37 @@
 from abc import ABC, abstractmethod
 
+
 class BaseBackupEngine(ABC):
-    """
-    Interface abstrata SOLID (Dependency Inversion) assegurando que qualquer Driver
-    de extração de Banco de Dados respeitará um contrato estrito.
-    """
-    
+    """Contrato dos motores de banco de dados."""
+
     @abstractmethod
     def connect(self):
-        """Abre canais de comunicação/handles com o motor do banco de dados."""
-        pass
+        """Conecta ao banco do perfil."""
+
+    @abstractmethod
+    def connect_for_restore(self):
+        """Conecta ao servidor sem exigir que o banco exista."""
+
+    @abstractmethod
+    def database_exists(self) -> bool:
+        """Diz se o banco do perfil existe no servidor."""
 
     @abstractmethod
     def check_integrity(self) -> bool:
-        """
-        Executa as flags lógicas do motor (ex: DBCC) contra as tabelas
-        antes de iniciar o I/O de disco para o dump. Aborta se corrompido.
-        """
-        pass
+        """Verifica o banco antes do backup. Lança exceção se houver corrupção."""
 
     @abstractmethod
     def execute_backup(self, destination_path: str) -> str:
-        """
-        Comanda o motor de extração, salvando o `.bak` ou `.dump` original
-        no path requisitado. Retorna a assinatura/path do arquivo gerado.
-        """
-        pass
+        """Grava o dump em destination_path."""
+
+    @abstractmethod
+    def execute_restore(self, source_path: str):
+        """Substitui o banco pelo conteúdo do dump."""
+
+    @abstractmethod
+    def get_databases(self) -> list:
+        """Lista os bancos de usuário do servidor."""
 
     @abstractmethod
     def disconnect(self):
-        """Mata instâncias em memória e encerra pools de comunicação ativas."""
-        pass
+        """Encerra a conexão."""

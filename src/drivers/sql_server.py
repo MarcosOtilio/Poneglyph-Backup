@@ -1,20 +1,35 @@
-import pyodbc
 import logging
+import ntpath
+import os
+
+import pyodbc
+
+from src.core.paths import db_package_name
 from src.drivers.base import BaseBackupEngine
 from src.core.security import SecurityManager
 
+
+def quote_name(name: str) -> str:
+    return "[" + name.replace("]", "]]") + "]"
+
+
+def quote_text(text: str) -> str:
+    return "N'" + text.replace("'", "''") + "'"
+
+
+def _odbc_value(value: str) -> str:
+    return "{" + str(value).replace("}", "}}") + "}"
+
+
 class SQLServerBackupEngine(BaseBackupEngine):
-    """
-    Driver Concreto em pyodbc (32-bits) especializado no ecossistema MS SQL Server.
-    Suporta strings nativas T-SQL, validação de transações lógicas e DBCC CHECKDB.
-    """
-    def __init__(self, host, port, instance, username, encrypted_password, database, timeout=3600):
+    """Backup e restauração nativos do SQL Server via ODBC."""
+
+    def __init__(self, host, port, instance, username, encrypted_password, database):
         self.host = host
         self.port = port
         self.instance = instance
         self.username = username
         self.database = database
-        self.timeout = timeout
         
         # Desofusca a senha atrelada apenas em Runtime
         self.security = SecurityManager()
@@ -23,7 +38,20 @@ class SQLServerBackupEngine(BaseBackupEngine):
         self.connection = None
 
     def connect(self):
-        """Consome o melhor driver ODBC disponível no Windows (auto-detecção)."""
+        self._connect(self.database)
+
+    def connect_for_restore(self):
+        self._connect("master")
+
+    def database_exists(self) -> bool:
+        cursor = self.connection.cursor()
+        try:
+            return cursor.execute("SELECT DB_ID(?)", self.database).fetchone()[0] is not None
+        finally:
+            cursor.close()
+
+    def _connect(self, database: str):
+        """Conecta com o melhor driver ODBC instalado."""
         # 1. Pre-flight rápido via Socket TCP (evita loops longos de timeouts cumulativos de ODBC)
         if not self.instance:
             import socket
@@ -43,8 +71,15 @@ class SQLServerBackupEngine(BaseBackupEngine):
                 )
 
         server_str = f"{self.host},{self.port}"
+        servers = [server_str]
         if self.instance:
-            server_str = f"{self.host}\\{self.instance},{self.port}"
+            servers = [f"{self.host}\\{self.instance},{self.port}"]
+            if int(self.port or 1433) == 1433:
+                # Com porta, o driver ignora o nome da instância, que normalmente usa outra porta.
+                servers.insert(0, f"{self.host}\\{self.instance}")
+        login = "Trusted_Connection=yes"
+        if self.username:
+            login = f"UID={_odbc_value(self.username)};PWD={_odbc_value(self.password)}"
         
         # Ordem de preferência: moderno → legado
         driver_candidates = [
@@ -67,14 +102,13 @@ class SQLServerBackupEngine(BaseBackupEngine):
                 "https://learn.microsoft.com/pt-br/sql/connect/odbc/download-odbc-driver-for-sql-server"
             )
         
-        last_error = None
-        for driver_name in available:
+        first_error = None
+        for server_str, driver_name in [(s, d) for s in servers for d in available]:
             connection_string = (
                 f"DRIVER={{{driver_name}}};"
                 f"SERVER={server_str};"
-                f"DATABASE={self.database};"
-                f"UID={self.username};"
-                f"PWD={self.password}"
+                f"DATABASE={_odbc_value(database)};"
+                f"{login}"
             )
             # Drivers 18+ exigem TrustServerCertificate para conexões sem certificado
             if "18" in driver_name:
@@ -85,15 +119,15 @@ class SQLServerBackupEngine(BaseBackupEngine):
                 logging.info(f"Conexão ODBC estabelecida via '{driver_name}' em: {server_str}")
                 return
             except pyodbc.Error as e:
-                last_error = e
+                first_error = first_error or e  # o driver mais novo dá o motivo mais claro
                 logging.warning(f"Driver '{driver_name}' falhou: {e}. Tentando próximo...")
                 continue
         
-        logging.error(f"Todos os drivers ODBC falharam para {server_str}. Último erro: {last_error}")
+        logging.error(f"Todos os drivers ODBC falharam para {server_str}. Motivo: {first_error}")
         raise ConnectionError(
             f"Falha de autenticação ODBC ou servidor Offline.\n"
             f"Driver(s) testado(s): {', '.join(available)}\n"
-            f"Detalhe: {last_error}"
+            f"Detalhe: {first_error}"
         )
 
     def check_integrity(self) -> bool:
@@ -106,7 +140,7 @@ class SQLServerBackupEngine(BaseBackupEngine):
         
         try:
             # Cláusulas restritivas: Só deve devolver logs se houver falhas de integridade
-            query = f"DBCC CHECKDB ('{self.database}') WITH NO_INFOMSGS, ALL_ERRORMSGS"
+            query = f"DBCC CHECKDB ({quote_text(self.database)}) WITH NO_INFOMSGS, ALL_ERRORMSGS"
             cursor.execute(query)
             
             try:
@@ -118,6 +152,10 @@ class SQLServerBackupEngine(BaseBackupEngine):
                 errors = str(rows)
                 logging.error(f"CORRUPÇÃO FÍSICA/LÓGICA DETECTADA! Dump Abortado. Detalhes: {errors}")
                 raise Exception(f"DBCC relatou falhas: {errors}")
+
+            # Erros relatados depois do primeiro resultado só aparecem ao percorrer os demais.
+            while cursor.nextset():
+                pass
                 
             logging.info("Tabelas Íntegras: Certificação DBCC CHECKDB concluída sem falhas.")
             return True
@@ -146,61 +184,91 @@ class SQLServerBackupEngine(BaseBackupEngine):
         finally:
             cursor.close()
 
+    @staticmethod
+    def _run(cursor, query: str):
+        """O BACKUP/RESTORE só termina, e só relata erros, depois de percorrer todos os resultados."""
+        cursor.execute(query)
+        while cursor.nextset():
+            pass
+
     def execute_backup(self, destination_path: str) -> str:
-        """Geração final do Data Dump."""
         if not self.connection:
             raise ConnectionError("Falha: Sessão SQL não ativa.")
-            
-        logging.info(f"Gravando dump no disco rígido: '{destination_path}'")
+
+        disk = quote_text(destination_path)
         cursor = self.connection.cursor()
-        
         try:
-            query = f"BACKUP DATABASE [{self.database}] TO DISK = '{destination_path}' WITH FORMAT, MEDIANAME = 'PoneglyphSQLBackup', NAME = 'Full Backup'"
-            cursor.execute(query)
-            
-            # Trava síncrona obrigatória no driver pyodbc para garantir o fim do progresso físico
-            while cursor.nextset():
-                pass
-                
-            logging.info("Transação Transact-SQL concluída e dump encerrado com Sucesso.")
-            return destination_path
+            self._run(
+                cursor,
+                f"BACKUP DATABASE {quote_name(self.database)} TO DISK = {disk} "
+                "WITH FORMAT, CHECKSUM, MEDIANAME = 'PoneglyphSQLBackup', NAME = 'Full Backup'",
+            )
+            try:
+                self._run(cursor, f"RESTORE VERIFYONLY FROM DISK = {disk} WITH CHECKSUM")
+            except pyodbc.Error as e:
+                # Erro 262: a conta só tem permissão de backup. O dump já foi gravado com CHECKSUM.
+                if "(262)" not in str(e):
+                    raise
+                logging.warning("A conta do SQL Server não tem permissão para conferir o dump: %s", e)
         except pyodbc.Error as e:
-            logging.error(f"Erro fatal na extração do `.bak`: {e}")
-            raise Exception(f"Falha T-SQL de dump bloqueada por I/O: {e}")
+            raise Exception(
+                f"O SQL Server não conseguiu gravar o backup de '{self.database}'. Se o erro for de acesso negado, "
+                f"dê permissão de gravação à conta do serviço do SQL Server em {os.path.dirname(destination_path)}. "
+                f"Detalhe: {e}"
+            )
         finally:
             cursor.close()
+        if not os.path.exists(destination_path):
+            raise Exception(
+                "O SQL Server gravou o dump em outro computador. "
+                "O Poneglyph precisa rodar na mesma máquina do SQL Server."
+            )
+        return destination_path
+
+    def _move_clauses(self, cursor, disk: str) -> str:
+        """Banco novo no servidor: coloca os arquivos nas pastas padrão desta instância."""
+        cursor.execute(
+            "SELECT CAST(SERVERPROPERTY('InstanceDefaultDataPath') AS nvarchar(512)), "
+            "CAST(SERVERPROPERTY('InstanceDefaultLogPath') AS nvarchar(512))"
+        )
+        data_dir, log_dir = cursor.fetchone()
+        if not data_dir:  # SQL Server 2008 R2 ou anterior: usa os caminhos originais
+            return ""
+        cursor.execute(f"RESTORE FILELISTONLY FROM DISK = {disk}")
+        clauses = ""
+        for i, row in enumerate(cursor.fetchall()):
+            logical, physical, kind = row[0], row[1], row[2]
+            # Nome próprio: os arquivos do banco original podem estar na mesma pasta.
+            filename = f"{db_package_name(self.database)}_{i}{ntpath.splitext(physical)[1]}"
+            clauses += f", MOVE {quote_text(logical)} TO {quote_text(ntpath.join(log_dir if kind == 'L' else data_dir, filename))}"
+        return clauses
 
     def execute_restore(self, source_path: str):
-        """Restauração Física (Replace) do Banco a partir de um Dump .bak."""
+        """Substitui o banco pelo dump. Se o banco não existir no servidor, ele é criado."""
         if not self.connection:
             raise ConnectionError("Falha: Sessão SQL não ativa.")
-            
-        logging.info(f"Iniciando injeção T-SQL a partir de: '{source_path}' para sobrescrever '{self.database}'")
-        
-        # O banco precisa ser desconectado de outros usuários antes do restore
+
+        name, disk = quote_name(self.database), quote_text(source_path)
         cursor = self.connection.cursor()
         try:
-            # Alterna pro master para evitar locks e fecha as conexões ativas
-            self.connection.autocommit = True
-            cursor.execute("USE master")
-            cursor.execute(f"ALTER DATABASE [{self.database}] SET SINGLE_USER WITH ROLLBACK IMMEDIATE")
-            
-            # Restaura por cima usando REPLACE
-            query = f"RESTORE DATABASE [{self.database}] FROM DISK = '{source_path}' WITH REPLACE"
-            cursor.execute(query)
-            
-            while cursor.nextset(): pass
-            
-            # Retorna pra MULTI_USER
-            cursor.execute(f"ALTER DATABASE [{self.database}] SET MULTI_USER")
-            logging.info("Transação T-SQL concluída e banco restaurado com sucesso.")
+            # Confere o dump antes de derrubar as conexões do banco em uso.
+            self._run(cursor, f"RESTORE VERIFYONLY FROM DISK = {disk}")
+            if not self.database_exists():
+                # Sem REPLACE: se os arquivos já forem de outro banco, o SQL Server recusa.
+                move = self._move_clauses(cursor, disk)
+                self._run(cursor, f"RESTORE DATABASE {name} FROM DISK = {disk} WITH RECOVERY{move}")
+                return
+            self._run(cursor, f"ALTER DATABASE {name} SET SINGLE_USER WITH ROLLBACK IMMEDIATE")
+            try:
+                self._run(cursor, f"RESTORE DATABASE {name} FROM DISK = {disk} WITH REPLACE")
+            finally:
+                try:
+                    self._run(cursor, f"ALTER DATABASE {name} SET MULTI_USER")
+                except pyodbc.Error as e:
+                    logging.error("Não foi possível liberar o acesso ao banco %s: %s", self.database, e)
         except pyodbc.Error as e:
-            logging.error(f"Erro fatal durante a injeção do Restore: {e}")
-            try: cursor.execute(f"ALTER DATABASE [{self.database}] SET MULTI_USER")
-            except: pass
-            raise Exception(f"Falha ao Restaurar (T-SQL / I-O): {e}")
+            raise Exception(f"O SQL Server não conseguiu restaurar '{self.database}'. Detalhe: {e}")
         finally:
-            self.connection.autocommit = False
             cursor.close()
 
     def disconnect(self):

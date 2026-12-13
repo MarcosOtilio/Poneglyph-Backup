@@ -1,11 +1,12 @@
-customtkinter
-pyodbc
-cryptography
-pystray
-pywin32
-zstandard
-pillow
-pytest
+customtkinter==6.0.0
+pyodbc==5.2.0
+cryptography==47.0.0
+pystray==0.19.5
+pywin32==311
+zstandard==0.23.0
+pillow==10.4.0
 pymongo==3.13.0
-pyinstaller
-nuitka==2.1.6
+
+# desenvolvimento
+pytest==8.3.5
+pyinstaller==6.22.3

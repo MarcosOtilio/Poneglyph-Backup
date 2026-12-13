@@ -1,5 +1,7 @@
 # Poneglyph Backup - Kanban de Implementação de Tarefas
 
+> Documento histórico da versão 2.x. A versão 3 está descrita em [ARCHITECTURE.md](ARCHITECTURE.md).
+
 Abaixo estão enumeradas as frentes de trabalho para a construção sistêmica seguindo a abordagem Spec-Driven Development (SDD). 
 
 ## Fase 1: Setup Ambiental, Infraestrutura e Assets

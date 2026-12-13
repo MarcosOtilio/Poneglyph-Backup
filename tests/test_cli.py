@@ -4,9 +4,6 @@ import pytest
 import sys
 from unittest.mock import MagicMock
 
-# Ajusta path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
-
 from src.main import parse_value, set_nested_value, process_cli_config_changes
 from src.config import ConfigManager
 
@@ -129,3 +126,14 @@ def test_process_cli_config_changes(tmp_path, monkeypatch):
     from src.core.security import SecurityManager
     sec = SecurityManager()
     assert sec.decrypt_data(conn["password"]) == "MinhaSenha"
+
+
+def test_numeric_password_stays_text():
+    cfg = ConfigManager()
+    cfg.current_config["connections"] = [{"name": "Loja"}]
+    args = MagicMock(import_file=None, set_global=None, set_conn=[["Loja", "password=00123"], ["Loja", "port=1444"]])
+    with pytest.raises(SystemExit) as done:
+        process_cli_config_changes(args, cfg)
+    assert done.value.code == 0
+    conn = ConfigManager().current_config["connections"][0]
+    assert cfg.security.decrypt_data(conn["password"]) == "00123" and conn["port"] == 1444

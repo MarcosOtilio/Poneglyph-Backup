@@ -1,5 +1,7 @@
 # Poneglyph Backup - Especificação do Sistema (SDD)
 
+> Documento histórico da versão 2.x. A versão 3 está descrita em [ARCHITECTURE.md](ARCHITECTURE.md).
+
 ## 1. Visão Geral
 O **Poneglyph Backup** é uma solução de backup open-source (Licença MIT) desenvolvida em Python para ambientes corporativos Windows. Focado em resiliência e integridade, o sistema automatiza rotinas de backup de bancos de dados (SQL Server e MongoDB) executando validações severas antes das cópias, provendo criptografia para credenciais, e gestão de expurgo inteligente via retenção GFS (Grandfather-Father-Son).
 

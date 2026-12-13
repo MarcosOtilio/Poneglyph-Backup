@@ -1,9 +1,10 @@
 import os
-import sys
 import logging
 import pathlib
 import subprocess
 import winreg
+
+from src.core.paths import assets_dir
 
 class ODBCDriverInstaller:
     """
@@ -15,11 +16,7 @@ class ODBCDriverInstaller:
     @staticmethod
     def get_drivers_path():
         """Resolve o caminho absoluto da pasta contendo os drivers MSI."""
-        if getattr(sys, 'frozen', False):
-            base_path = pathlib.Path(sys._MEIPASS) / "assets" / "drivers"
-        else:
-            base_path = pathlib.Path(__file__).resolve().parent.parent / "assets" / "drivers"
-        return base_path
+        return pathlib.Path(assets_dir()) / "drivers"
 
     @staticmethod
     def is_64bit_os():

@@ -1,6 +1,7 @@
+import os
 import sqlite3
-import pathlib
-import sys
+
+from src.core.paths import base_dir
 from src.core.security import SecurityManager
 
 class DatabaseManager:
@@ -14,18 +15,7 @@ class DatabaseManager:
         self._initialize_db()
 
     def _get_db_path(self) -> str:
-        """
-        Retorna o caminho dinâmico para o SQLite respeitando o PyInstaller.
-        Blinda o sistema contra Hardcoding de caminhos físicos.
-        """
-        if getattr(sys, 'frozen', False):
-            # Quando empacotado, cria o SQLite do lado de fora do executável (diretório pai)
-            # como _MEIPASS é destruído no fim, os logs devem sobreviver fora da bolha.
-            base_path = pathlib.Path(sys.executable).parent
-        else:
-            base_path = pathlib.Path(__file__).resolve().parent.parent.parent
-            
-        return str(base_path / "poneglyph_audit.db")
+        return os.path.join(base_dir(), "poneglyph_audit.db")
 
     def _initialize_db(self):
         """Provisiona a tabela estrutural de metadados do Painel."""
@@ -62,7 +52,7 @@ class DatabaseManager:
         conn.commit()
         conn.close()
 
-    def get_logs(self):
+    def get_logs(self, limit: int = 1000):
         """
         Recupera os registros passados para consumo da UI (CustomTkinter).
         O processo de decifra on-the-fly garante que a visualização seja fluída e protegida.
@@ -71,21 +61,28 @@ class DatabaseManager:
         cursor = conn.cursor()
         cursor.execute('''
             SELECT id, datetime(timestamp, 'localtime'), database_name, status, file_size_bytes, integrity_check, error_message 
-            FROM audit_logs ORDER BY timestamp DESC
-        ''')
+            FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT ?
+        ''', (limit,))
         rows = cursor.fetchall()
         conn.close()
+
+        def decrypt(value):
+            # Um registro ilegível não pode esconder o histórico inteiro.
+            try:
+                return self.security.decrypt_data(value) if value else ""
+            except ValueError:
+                return "(registro de outra instalação)"
 
         decrypted_logs = []
         for row in rows:
             decrypted_logs.append({
                 "id": row[0],
                 "timestamp": row[1],
-                "database_name": self.security.decrypt_data(row[2]) if row[2] else "",
+                "database_name": decrypt(row[2]),
                 "status": row[3],
                 "file_size_bytes": row[4],
                 "integrity_check": row[5],
-                "error_message": self.security.decrypt_data(row[6]) if row[6] else ""
+                "error_message": decrypt(row[6])
             })
             
         return decrypted_logs

@@ -3,12 +3,13 @@ import ctypes
 import logging
 import os
 import sys
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
 from src.core.startup import StartupManager
 
 
-_app_mutex = None
+_mutexes = []
 
 
 def _resolve_log_dir():
@@ -28,7 +29,9 @@ def configure_logging():
     try:
         log_dir = _resolve_log_dir()
         log_dir.mkdir(parents=True, exist_ok=True)
-        handlers.append(logging.FileHandler(log_dir / "poneglyph.log", encoding="utf-8"))
+        handlers.append(RotatingFileHandler(
+            log_dir / "poneglyph.log", maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8"
+        ))
     except Exception:
         pass
 
@@ -42,23 +45,26 @@ def configure_logging():
 
 
 def check_single_instance(silent=False):
-    global _app_mutex
-    mutex_name = "Local\\PoneglyphBackupUniqueInstanceMutex"
-    try:
-        _app_mutex = ctypes.windll.kernel32.CreateMutexW(None, True, mutex_name)
-        last_error = ctypes.windll.kernel32.GetLastError()
-        if last_error == 183:  # ERROR_ALREADY_EXISTS
+    """Uma instância por computador: duas sessões do Windows não podem rodar a mesma agenda."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateMutexW.restype = ctypes.c_void_p
+    for scope in ("Local", "Global"):
+        handle = kernel32.CreateMutexW(None, True, f"{scope}\\PoneglyphBackupUniqueInstanceMutex")
+        # 183: já existe; 5: existe e pertence a outro usuário
+        if ctypes.get_last_error() in (183, 5):
+            logging.info("O Poneglyph já está aberto (%s). Encerrando esta instância.", scope)
             if not silent:
-                ctypes.windll.user32.MessageBoxW(
-                    0,
-                    "O Poneglyph Backup ja esta em execucao no sistema.\n\nVerifique a barra de tarefas ou a bandeja do sistema.",
-                    "Poneglyph Backup",
-                    0x40 | 0x0,
-                )
-            logging.info("Instancia duplicada detectada. Encerrando processo secundario.")
+                if scope == "Local":
+                    from src.ui.tray_manager import request_show_window
+
+                    request_show_window()
+                else:
+                    ctypes.windll.user32.MessageBoxW(
+                        0, "O Poneglyph Backup já está aberto em outra sessão do Windows neste computador.",
+                        "Poneglyph Backup", 0x40,
+                    )
             sys.exit(0)
-    except Exception as exc:
-        logging.warning("Nao foi possivel validar instancia unica: %s", exc)
+        _mutexes.append(handle)
 
 
 def is_admin():
@@ -105,21 +111,10 @@ def process_cli_config_changes(args, cfg_mgr):
         if os.path.exists(args.import_file):
             with open(args.import_file, "r", encoding="utf-8") as fp:
                 new_conn = json.load(fp)
-            if isinstance(new_conn, dict):
-                conns_to_import = new_conn["connections"] if "connections" in new_conn else [new_conn]
-            elif isinstance(new_conn, list):
-                conns_to_import = new_conn
-            else:
-                raise ValueError("Formato JSON invalido.")
-
-            for conn in conns_to_import:
-                if conn.get("_plaintext_password"):
-                    conn["password"] = cfg_mgr.security.encrypt_data(conn["_plaintext_password"])
-                    del conn["_plaintext_password"]
-
-            current_cfg["connections"].extend(conns_to_import)
+            names = cfg_mgr.import_profiles(new_conn)
+            current_cfg = cfg_mgr.current_config
             modified = True
-            logging.info("Perfil importado com sucesso de %s.", args.import_file)
+            logging.info("Perfis importados de %s: %s", args.import_file, ", ".join(names))
         else:
             logging.error("Arquivo de importacao nao encontrado: %s", args.import_file)
             sys.exit(1)
@@ -152,14 +147,16 @@ def process_cli_config_changes(args, cfg_mgr):
                 logging.error("Conexao '%s' nao encontrada para alteracao.", conn_name)
                 sys.exit(1)
 
-            parsed_val = parse_value(val_str)
+            # Uma senha como 00123 ou true é texto, não número nem booleano.
+            parsed_val = val_str if key_path == "password" else parse_value(val_str)
             set_nested_value(conn, key_path, parsed_val, cfg_mgr.security)
             modified = True
             log_val = "******" if key_path.split(".")[-1] == "password" else parsed_val
             logging.info("Conexao '%s' alterada: %s = %s", conn_name, key_path, log_val)
 
     if modified:
-        cfg_mgr.save_config(current_cfg)
+        if not cfg_mgr.save_config(current_cfg):
+            sys.exit(1)
         logging.info("Configuracoes salvas e aplicadas via CLI.")
         sys.exit(0)
 
@@ -178,10 +175,6 @@ def main():
     if args.startup_source:
         logging.info("Inicializacao automatica recebida via: %s", args.startup_source)
 
-    is_cli_config_action = bool(args.import_file or args.set_global or args.set_conn)
-    if not is_cli_config_action:
-        check_single_instance(silent=bool(args.minimized or args.startup_source))
-
     if not is_admin():
         logging.warning("Permissoes de Administrador ausentes. Tentando elevacao UAC nativa...")
         try:
@@ -194,6 +187,10 @@ def main():
             ctypes.windll.user32.MessageBoxW(0, f"Falha ao solicitar privilegios de Administrador.\n{str(exc)}", "Acesso Negado (UAC)", 0x10)
         sys.exit(0)
 
+    # Depois da elevação: o processo sem privilégios não pode segurar a trava e barrar o elevado.
+    if not (args.import_file or args.set_global or args.set_conn):
+        check_single_instance(silent=bool(args.minimized or args.startup_source))
+
     from src.config import ConfigManager
 
     cfg_mgr = ConfigManager()
@@ -204,23 +201,21 @@ def main():
         start_minimized=cfg_mgr.get("start_minimized", True),
     )
 
-    try:
-        from src.core.driver_installer import ODBCDriverInstaller
+    import threading
 
-        ODBCDriverInstaller.check_and_install()
-    except Exception as exc:
-        logging.error("Falha critica no DriverManager: %s", exc)
-
+    from src.core.driver_installer import ODBCDriverInstaller
     from src.core.scheduler import ScheduleDaemon
     from src.ui.app import App
 
-    app = App()
+    # A instalação do driver pode levar minutos: não segura a abertura da janela.
+    threading.Thread(target=ODBCDriverInstaller.check_and_install, daemon=True, name="DriverInstaller").start()
 
-    time_daemon = ScheduleDaemon(app.orchestrator, app.config_mgr)
-    time_daemon.start_loop()
+    app = App(cfg_mgr)
+    app.orchestrator.clean_leftovers()
+    ScheduleDaemon(app.orchestrator, cfg_mgr).start_loop()
+    app.updater.start_loop()
 
     if args.minimized:
-        logging.info("Argumento --minimized detectado. Entrando em modo System Tray.")
         app.withdraw()
 
     app.mainloop()

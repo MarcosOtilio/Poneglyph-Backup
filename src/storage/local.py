@@ -1,25 +1,31 @@
-import os
-import shutil
+import contextlib
 import logging
-import json
-import io
+import os
+import re
+import shutil
 import tarfile
 from datetime import datetime
-from typing import List
+from typing import Dict, List, Tuple
+
 import zstandard as zstd
-from src.storage.base import BaseStorageEngine
+
 from src.core.security import SecurityManager
+from src.storage.package import (
+    CHUNK, add_manifest, deliver_package, open_package, read_manifest, write_package,
+)
 
 PONEGLYPH_MANIFEST_NAME = "PONEGLYPH-MANIFEST.json"
 MONGODUMP_ARCHIVE_MAGIC = (b"\x6d\xe2\x99\x81", b"\x81\x99\xe2\x6d")
+# Dumps das versões 2.x: poneglyph_<banco>_<perfil>_<ordem>_temp.bak
+LEGACY_PAYLOAD = re.compile(r"^poneglyph_(.+)_\d+_\d+_temp\.bak$")
 
-class LocalStorageEngine(BaseStorageEngine):
-    """
-    Storage Engine local e de Redes Mapeadas (SMB). 
-    Envelopa nativamente com compressão ZSTD formatado como Poneglyph Backup Package (.pgb).
-    """
+
+class LocalStorageEngine:
+    """Empacota dumps de banco em .pgb (TAR + Zstandard) e os grava em discos locais ou de rede."""
+
     def __init__(self):
         self.security = SecurityManager()
+        self.problems: List[str] = []
 
     def save_backup(
         self,
@@ -28,200 +34,106 @@ class LocalStorageEngine(BaseStorageEngine):
         destinations: List[str],
         extras: List[str] = None,
         engine_type: str = "SQL Server",
-        database_names: List[str] = None
+        database_names: List[str] = None,
     ) -> List[str]:
-        if extras is None: extras = []
-        if database_names is None: database_names = []
+        """Grava o pacote e apaga os dumps. Avisos que não impediram o backup ficam em self.problems."""
+        database_names = database_names or []
+        self.problems = []
         if not source_files:
-            raise FileNotFoundError("Nenhum source de backup fornecido para compactação.")
-            
-        for f in source_files:
-            if not os.path.exists(f):
-                raise FileNotFoundError(f"Source de backup não encontrado: {f}")
+            raise FileNotFoundError("Nenhum dump foi gerado para empacotar.")
+        for source in source_files:
+            if not os.path.exists(source):
+                raise FileNotFoundError(f"Dump não encontrado: {source}")
 
-        # Regra Estrita de Nomenclatura ISO8601 exigida no SDD
-        timestamp_iso8601 = datetime.now().strftime("%Y%m%d_%H%M%S")
-        filename = f"poneglyph_{base_name}_{timestamp_iso8601}.pgb"
-        final_paths = []
-
-        # Pega a pasta base do primeiro source pra jogar os arquivos temporários do tar
-        base_temp_dir = os.path.dirname(source_files[0])
-        temp_tar_path = os.path.join(base_temp_dir, f"poneglyph_{base_name}_temp.tar")
-        temp_pgb_path = os.path.join(base_temp_dir, f"poneglyph_{base_name}_temp.pgb.tmp")
-        
-        logging.info("Envelopando dumps primários e arquivos extras em estrutura TAR não-comprimida...")
-        try:
-            with tarfile.open(temp_tar_path, "w") as tar:
-                payloads = []
-                for sf in source_files:
-                    payload_name = os.path.basename(sf)
-                    tar.add(sf, arcname=payload_name)
-                    payloads.append({
-                        "filename": payload_name,
-                        "engine": engine_type,
-                        "database": database_names[len(payloads)] if len(payloads) < len(database_names) else ""
-                    })
-
-                manifest = {
-                    "format": "Poneglyph Backup Package",
-                    "manifest_version": 1,
-                    "created_at": datetime.now().isoformat(timespec="seconds"),
+        now = datetime.now()
+        filename = f"poneglyph_{base_name}_{now:%Y%m%d_%H%M%S}.pgb"
+        package = os.path.join(os.path.dirname(source_files[0]), filename + ".tmp")
+        manifest = {
+            "format": "Poneglyph Backup Package",
+            "manifest_version": 1,
+            "created_at": now.isoformat(timespec="seconds"),
+            "engine": engine_type,
+            "databases": database_names,
+            "payloads": [
+                {
+                    "filename": os.path.basename(source),
                     "engine": engine_type,
-                    "databases": database_names,
-                    "payloads": payloads
+                    "database": database_names[i] if i < len(database_names) else "",
                 }
-                manifest_bytes = json.dumps(manifest, ensure_ascii=False).encode("utf-8")
-                manifest_info = tarfile.TarInfo(PONEGLYPH_MANIFEST_NAME)
-                manifest_info.size = len(manifest_bytes)
-                tar.addfile(manifest_info, io.BytesIO(manifest_bytes))
-
-                for extra in extras:
+                for i, source in enumerate(source_files)
+            ],
+        }
+        try:
+            with write_package(package, level=3) as tar:
+                add_manifest(tar, PONEGLYPH_MANIFEST_NAME, manifest)
+                for source in source_files:
+                    tar.add(source, arcname=os.path.basename(source))
+                for extra in extras or []:
                     if os.path.exists(extra):
-                        # Se for arquivo ou pasta, o tar lida recursivamente
                         tar.add(extra, arcname=f"Arquivos Adicionais/{os.path.basename(extra)}")
                     else:
-                        logging.warning(f"Caminho extra não encontrado e ignorado: {extra}")
-
-            logging.info(f"Stream ZSTD inicializado (Level 3 - Balanceado). Alvo temporário: {temp_pgb_path}")
-            cctx = zstd.ZstdCompressor(level=3)
-            with open(temp_tar_path, 'rb') as f_in:
-                with open(temp_pgb_path, 'wb') as f_out:
-                    cctx.copy_stream(f_in, f_out)
-                    
-            logging.info("Compressão finalizada. Injetando mascaramento de extensão .pgb e propagando...")
-
-            # Propagação I/O para N diretórios (Disco mecânico primário, HD Externo, SMB)
-            for dest_dir in destinations:
-                success = False
-                try:
-                    if not os.path.exists(dest_dir):
-                        os.makedirs(dest_dir, exist_ok=True)
-                    
-                    final_path = os.path.join(dest_dir, filename)
-                    shutil.copy2(temp_pgb_path, final_path)
-                    
-                    # Chamada de Blindagem Win32 API (Ransomware Proof)
-                    self.security.apply_ntfs_protection(final_path)
-                    final_paths.append(final_path)
-                    logging.info(f"Transporte de pacote protegido alocado em: {final_path}")
-                    success = True
-                except Exception as e:
-                    logging.error(f"Falha de I/O no destino primário '{dest_dir}': {e}. Acionando REDUNDÂNCIA de contingência...")
-                
-                # Se falhou o destino primário, salva na pasta C:\\backup como contingência
-                if not success:
-                    try:
-                        fallback_dir = "C:\\backup"
-                        if not os.path.exists(fallback_dir):
-                            os.makedirs(fallback_dir, exist_ok=True)
-                        
-                        fallback_path = os.path.join(fallback_dir, filename)
-                        shutil.copy2(temp_pgb_path, fallback_path)
-                        
-                        # Blindagem de contingência
-                        self.security.apply_ntfs_protection(fallback_path)
-                        final_paths.append(fallback_path)
-                        logging.warning(f"🔥 REDUNDÂNCIA ATIVADA: Backup de contingência salvo com sucesso em: {fallback_path}")
-                    except Exception as fallback_err:
-                        logging.error(f"Erro catastrófico: Falha de escrita no destino primário E na redundância em 'C:\\backup': {fallback_err}")
-                        raise Exception(f"Falha total de armazenamento no destino primário '{dest_dir}' e na contingência em 'C:\\backup'.")
-                
-        except Exception as e:
-            logging.error(f"Falha de I/O na montagem do envelope TAR/ZSTD: {e}")
-            raise
+                        self.problems.append(f"Arquivo adicional não encontrado: {extra}")
+            paths, problems = deliver_package(package, destinations, filename, self.security)
+            self.problems += problems
+            return paths
         finally:
-            # Housekeeping restrito e limpeza dos temporários independentemente do sucesso
-            if os.path.exists(temp_tar_path):
-                os.remove(temp_tar_path)
-            if os.path.exists(temp_pgb_path):
-                os.remove(temp_pgb_path)
-            for sf in source_files:
-                if os.path.exists(sf):
-                    try: os.remove(sf)
-                    except: pass
-        return final_paths
+            for path in [package] + source_files:
+                with contextlib.suppress(OSError):
+                    os.remove(path)
 
     def read_manifest(self, pgb_path: str) -> dict:
-        """Lê metadados seguros do pacote sem extrair payloads de banco."""
-        if not os.path.exists(pgb_path):
-            raise FileNotFoundError(f"Pacote PGB Inacessível: {pgb_path}")
+        return read_manifest(pgb_path, PONEGLYPH_MANIFEST_NAME)
 
-        temp_tar_path = os.path.join(os.path.dirname(pgb_path), "temp_manifest_read.tar")
+    def list_payloads(self, pgb_path: str) -> List[Dict[str, str]]:
+        """Lista os bancos do pacote. 'database' vem vazio quando o pacote não diz de qual banco é o dump."""
+        manifest = self.read_manifest(pgb_path)
+        if manifest.get("payloads"):
+            return [
+                {"filename": p["filename"], "database": p.get("database", ""), "engine": p.get("engine", "")}
+                for p in manifest["payloads"]
+            ]
+        payloads = []
         try:
-            dctx = zstd.ZstdDecompressor()
-            with open(pgb_path, 'rb') as f_in:
-                with open(temp_tar_path, 'wb') as f_out:
-                    dctx.copy_stream(f_in, f_out)
-
-            with tarfile.open(temp_tar_path, "r") as tar:
-                try:
-                    member = tar.getmember(PONEGLYPH_MANIFEST_NAME)
-                except KeyError:
-                    return {}
-
-                manifest_file = tar.extractfile(member)
-                if not manifest_file:
-                    return {}
-                return json.loads(manifest_file.read().decode("utf-8"))
+            with open_package(pgb_path) as tar:
+                for member in tar:
+                    if member.isfile() and "/" not in member.name and member.name.endswith(".bak"):
+                        match = LEGACY_PAYLOAD.match(member.name)
+                        payloads.append(
+                            {"filename": member.name, "database": match.group(1) if match else "", "engine": ""}
+                        )
         except tarfile.ReadError:
-            return {}
-        finally:
-            if os.path.exists(temp_tar_path):
-                try: os.remove(temp_tar_path)
-                except: pass
+            # Pacote 1.0: um único dump comprimido, sem TAR.
+            return [{"filename": "", "database": "", "engine": ""}]
+        return payloads
 
     @staticmethod
     def detect_payload_engine(payload_path: str) -> str:
-        """Detecta assinaturas conhecidas para impedir restore no motor errado."""
-        with open(payload_path, "rb") as f:
-            header = f.read(4)
-        if header in MONGODUMP_ARCHIVE_MAGIC:
-            return "MongoDB"
-        return "Unknown"
+        """Reconhece dumps do MongoDB para impedir restauração no motor errado."""
+        with open(payload_path, "rb") as fp:
+            return "MongoDB" if fp.read(4) in MONGODUMP_ARCHIVE_MAGIC else "Unknown"
 
-    def extract_backup(self, pgb_path: str, output_dir: str) -> List[str]:
-        """Pipeline reverso: Decomprime um pacote fechado Poneglyph (.pgb) e extrai todos os bancos (.bak)."""
-        if not os.path.exists(pgb_path):
-            raise FileNotFoundError(f"Pacote PGB Inacessível: {pgb_path}")
-            
-        temp_tar_path = os.path.join(output_dir, "temp_extract.tar")
-        final_bak_path = None
-        
-        logging.info(f"Revertendo blindagem ZSTD: '{pgb_path}' -> '{temp_tar_path}'")
-        try:
-            dctx = zstd.ZstdDecompressor()
-            with open(pgb_path, 'rb') as f_in:
-                with open(temp_tar_path, 'wb') as f_out:
-                    dctx.copy_stream(f_in, f_out)
-            
-            logging.info("Reversão ZSTD concluída. Lendo contêiner TAR para extrair os Payloads T-SQL...")
-            import tarfile
-            extracted_files = []
-            try:
-                with tarfile.open(temp_tar_path, "r") as tar:
-                    bak_members = [m for m in tar.getmembers() if m.name.endswith(".bak")]
-                        
-                    if not bak_members:
-                        raise Exception("O pacote PGB não contém nenhum payload Válido (.bak).")
-                        
-                    for member in bak_members:
-                        tar.extract(member, path=output_dir)
-                        extracted_files.append(os.path.join(output_dir, member.name))
-                        
-            except tarfile.ReadError:
-                # Retrocompatibilidade: Se não for um TAR, trata como um dump Raw ZSTD antigo (v1.0)
-                logging.info("Pacote v1.0 Legacy detectado (Sem container TAR). Restaurando stream bruto.")
-                filename = os.path.basename(pgb_path).replace(".pgb", ".bak")
-                final_bak_path = os.path.join(output_dir, filename)
-                shutil.move(temp_tar_path, final_bak_path)
-                extracted_files.append(final_bak_path)
-                
-            logging.info(f"Reversão concluída com sucesso. {len(extracted_files)} payload(s) exposto(s).")
-            return extracted_files
-        except Exception as e:
-            logging.error(f"Falha de integridade durante a extração ZSTD: {e}")
-            raise Exception(f"Falha na descompressão do pacote: O arquivo pode estar corrompido ou inacessível. Detalhe: {e}")
-        finally:
-            if os.path.exists(temp_tar_path):
-                try: os.remove(temp_tar_path)
-                except: pass
+    def extract_payloads(self, pgb_path: str, output_dir: str, filenames: List[str]) -> Dict[str, str]:
+        """Extrai os dumps pedidos e retorna {nome no pacote: caminho extraído}."""
+        extracted = {}
+
+        def target(index: int) -> str:
+            # O nome em disco é gerado aqui: o conteúdo do pacote não escolhe onde gravar.
+            return os.path.join(output_dir, f"restore_{index}.bak")
+
+        if filenames == [""]:
+            with open(pgb_path, "rb") as src, open(target(0), "wb") as dst:
+                zstd.ZstdDecompressor().copy_stream(src, dst)
+            return {"": target(0)}
+
+        with open_package(pgb_path) as tar:
+            for member in tar:
+                if member.isfile() and member.name in filenames:
+                    path = target(len(extracted))
+                    with open(path, "wb") as dst:
+                        shutil.copyfileobj(tar.extractfile(member), dst, CHUNK)
+                    extracted[member.name] = path
+        missing = set(filenames) - set(extracted)
+        if missing:
+            raise FileNotFoundError("O pacote não contém: " + ", ".join(sorted(missing)))
+        logging.info("%d dump(s) extraído(s) de %s", len(extracted), pgb_path)
+        return extracted

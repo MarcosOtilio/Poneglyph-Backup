@@ -1,63 +1,59 @@
 import os
-import shutil
-import pytest
-import sys
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')))
 from datetime import datetime, timedelta
-from src.core.scheduler import RetentionEngine
 
-# Path temporário blindado para os testes de I/O em disco
-TEST_STORAGE_DIR = os.path.join(os.environ.get("TEMP", "C:\\temp"), "poneglyph_test_gfs")
+import pytest
 
-@pytest.fixture
-def setup_mock_backups():
-    # Setup - Limpa rastros antigos
-    if os.path.exists(TEST_STORAGE_DIR):
-        shutil.rmtree(TEST_STORAGE_DIR)
-    os.makedirs(TEST_STORAGE_DIR)
-    
-    base_date = datetime.now()
-    
-    # Criaremos 15 backups mockados recuando no tempo (1 por dia)
-    for i in range(15):
-        past_date = base_date - timedelta(days=i)
-        date_str = past_date.strftime("%Y%m%d_%H%M%S")
-        
-        # Padrão formal: poneglyph_BANCO_YYYYMMDD_HHMMSS.pgb
-        filename = f"poneglyph_TestDB_{date_str}.pgb"
-        filepath = os.path.join(TEST_STORAGE_DIR, filename)
-        
-        with open(filepath, "w") as f:
-            f.write("DUMP FALSO DO SQL SERVER")
-            
-    yield
-    
-    # Teardown - Despolui a máquina após o teste
-    if os.path.exists(TEST_STORAGE_DIR):
-        shutil.rmtree(TEST_STORAGE_DIR)
+from src.core.scheduler import RetentionEngine, select_expired
 
-def test_gfs_retention_logic(setup_mock_backups):
-    """
-    Testa se o Motor GFS consegue varrer um diretório superlotado 
-    e purgar APENAS os backups corretos, retendo pais e filhos recentes.
-    """
-    # Condição Inicial: 15 Arquivos existem fisicamente
-    initial_files = len(os.listdir(TEST_STORAGE_DIR))
-    assert initial_files == 15
-    
-    # Configurando o motor GFS de forma altamente restritiva:
-    # Ele só tem permissão para manter os últimos 3 Diários (Filhos), 1 Semanal (Pai), 1 Mensal (Avô)
-    engine = RetentionEngine()
-    mock_cfg = {"retention_type": "GFS", "gfs_daily": 3, "gfs_weekly": 1, "gfs_monthly": 1}
-    engine.apply_retention(TEST_STORAGE_DIR, "TestDB", mock_cfg)
-    
-    remaining_files = os.listdir(TEST_STORAGE_DIR)
-    
-    # Validação 1: O expurgo aconteceu e apagou lixo antigo?
-    assert len(remaining_files) < 15
-    assert len(remaining_files) <= 5 # (No máximo 3 diarios + 1 semanal + 1 mensal)
-    
-    # Validação 2: O backup de HOJE (O mais vital) foi preservado?
-    now_date_str = datetime.now().strftime("%Y%m%d")
-    recent_exists = any(now_date_str in f for f in remaining_files)
-    assert recent_exists == True
+
+def make_packages(folder, name, count, step=timedelta(days=1)):
+    start = datetime(2026, 6, 30, 23, 0)
+    for i in range(count):
+        (folder / f"poneglyph_{name}_{start - i * step:%Y%m%d_%H%M%S}.pgb").write_bytes(b"x")
+
+
+@pytest.mark.parametrize("kind", ["Quantidade", "QUANTITY"])
+@pytest.mark.parametrize("name", ["Loja", "Loja (1)", "Loja + Filial"])
+def test_quantity_keeps_only_the_newest(tmp_path, kind, name):
+    from src.core.paths import db_package_name
+    make_packages(tmp_path, db_package_name(name), 20)
+    config = {"retention_type": kind, "retention_quantity": 10}
+    RetentionEngine.delete(RetentionEngine.find_expired(str(tmp_path), [name], config))
+    left = sorted(os.listdir(tmp_path))
+    assert len(left) == 10
+    assert "20260630" in left[-1] and "20260621" in left[0]
+
+
+def test_other_profiles_are_never_touched(tmp_path):
+    make_packages(tmp_path, "Loja", 5)
+    make_packages(tmp_path, "Loja_2", 5)
+    expired = RetentionEngine.find_expired(str(tmp_path), ["Loja"], {"retention_quantity": 1})
+    assert len(expired) == 4 and not any("Loja_2_" in p for p in expired)
+
+
+def test_age_never_deletes_the_last_backup():
+    old = [{"datetime": datetime(2020, 1, d), "path": str(d)} for d in (1, 2, 3)]
+    config = {"retention_type": "Dias", "retention_age_days": 15}
+    assert [b["path"] for b in select_expired(old, config)] == ["2", "1"]
+
+
+@pytest.mark.parametrize("value", [0, -5, "", None, "abc"])
+def test_invalid_limit_never_deletes_everything(value):
+    backups = [{"datetime": datetime(2026, 1, d), "path": str(d)} for d in range(1, 4)]
+    expired = select_expired(backups, {"retention_type": "Quantidade", "retention_quantity": value})
+    assert "3" not in [b["path"] for b in expired]
+
+
+def test_unknown_type_deletes_nothing():
+    backups = [{"datetime": datetime(2026, 1, d), "path": str(d)} for d in range(1, 4)]
+    assert select_expired(backups, {"retention_type": "Outro"}) == []
+
+
+def test_gfs_counts_days_not_files():
+    # 10 dias com backup de hora em hora
+    start = datetime(2026, 6, 30, 23, 0)
+    backups = [{"datetime": start - timedelta(hours=i), "path": str(i)} for i in range(240)]
+    config = {"retention_type": "GFS", "gfs_daily": 3, "gfs_weekly": 1, "gfs_monthly": 1}
+    expired = {b["path"] for b in select_expired(backups, config)}
+    kept = sorted(b["datetime"] for b in backups if b["path"] not in expired)
+    assert kept == [datetime(2026, 6, d, 23, 0) for d in (28, 29, 30)]
