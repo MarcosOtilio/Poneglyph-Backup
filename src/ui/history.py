@@ -1,5 +1,6 @@
 import customtkinter as ctk
 
+from src.core.orchestrator import format_elapsed
 from src.ui import theme as ui
 from src.ui.status import is_backup, result_level
 
@@ -22,7 +23,7 @@ class HistoryPage(ui.Page):
         )
         self.details.pack(side="bottom", fill="x", padx=32, pady=(12, 24))
         self.table = ui.Table(
-            self, [("Data", 150), ("Operação", 140), ("Resultado", 120), ("Tamanho", 90), ("Perfil / item", 260)],
+            self, [("Data", 150), ("Operação", 140), ("Resultado", 120), ("Tamanho", 90), ("Duração", 90), ("Perfil / item", 260)],
             self._show_details,
         )
         self.table.pack(fill="both", expand=True, padx=32)
@@ -42,8 +43,9 @@ class HistoryPage(ui.Page):
                 continue
             operation = "Backup" if is_backup(log) else log["integrity_check"] or "Outro"
             size = ui.format_size(log["file_size_bytes"]) if log["file_size_bytes"] else "-"
+            duration = "-" if log["duration_seconds"] is None else format_elapsed(log["duration_seconds"])
             date = f"{log['timestamp'][8:10]}/{log['timestamp'][5:7]}/{log['timestamp'][:4]} {log['timestamp'][11:16]}"
-            rows.append((row_id, (date, operation, RESULTS[level], size, log["database_name"]), level))
+            rows.append((row_id, (date, operation, RESULTS[level], size, duration, log["database_name"]), level))
         self.table.fill(rows)
 
     def _show_details(self, row_id):

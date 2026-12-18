@@ -23,7 +23,7 @@ def test_file_backup_engine_full(tmp_path):
         destinations=[str(dest_dir)],
         backup_type="full",
         profile_name="test_profile",
-        compression_level=15
+        compression_level=15, threads=2
     )
 
     assert len(final_paths) == 1
@@ -68,7 +68,7 @@ def test_file_backup_incremental_hybrid_heuristics(tmp_path):
         destinations=[str(dest_dir)],
         backup_type="full",
         profile_name="heuristics",
-        compression_level=15
+        compression_level=15, threads=2
     )
     
     manifest_full = engine.read_manifest(full_paths[0])
@@ -98,7 +98,7 @@ def test_file_backup_incremental_hybrid_heuristics(tmp_path):
         destinations=[str(dest_dir)],
         backup_type="incremental",
         profile_name="heuristics",
-        compression_level=15
+        compression_level=15, threads=2
     )
 
     assert len(inc_paths) == 1
@@ -160,7 +160,7 @@ def test_stateless_restore_disaster_recovery(tmp_path):
         destinations=[str(dest_dir)],
         backup_type="full",
         profile_name="dr",
-        compression_level=15
+        compression_level=15, threads=2
     )
     
     # Wait a bit
@@ -175,7 +175,7 @@ def test_stateless_restore_disaster_recovery(tmp_path):
         destinations=[str(dest_dir)],
         backup_type="incremental",
         profile_name="dr",
-        compression_level=15
+        compression_level=15, threads=2
     )
 
     # Step 3: Discover restore points

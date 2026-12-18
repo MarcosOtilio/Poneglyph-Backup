@@ -5,12 +5,15 @@ from tkinter import filedialog, messagebox
 from src.config import DEFAULT_PROFILE, same_package_name
 from src.core.orchestrator import database_list, make_driver
 from src.core.scheduler import DAY_INDEX, WEEKDAYS
+from src.storage.package import AUTO_THREADS, CPU_CORES, THREAD_LIMIT
 from src.ui import theme as ui
 from src.ui.status import describe_profile, has_files
 
 STEPS = ["Origem", "Destino", "Agenda", "Retenção"]
 DAY_NAMES = ["Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado", "Domingo"]
 PORTS = {"SQL Server": 1433, "MongoDB": 27017}
+PRESET_LABELS = {"Rápida": "rapida", "Equilibrada": "equilibrada", "Máxima": "maxima"}
+AUTO_LABEL = f"Automático ({AUTO_THREADS})"
 RETENTION = {"Por quantidade": "Quantidade", "Por dias": "Dias", "Por períodos": "GFS"}
 RETENTION_FIELDS = {
     "Quantidade": [("retention_quantity", "backups mais recentes")],
@@ -464,6 +467,8 @@ class ProfileEditor(ui.ctk.CTkFrame):
                 hint = ""
         if not widgets:
             self._section("Destino", "Primeiro escolha o que copiar, no passo Origem.")
+        else:
+            preset, threads = self._compression()
 
         def collect():
             if not all([widget.add_typed() for _target, widget in widgets]):
@@ -471,8 +476,37 @@ class ProfileEditor(ui.ctk.CTkFrame):
                 return False
             for target, widget in widgets:
                 target["destinations"] = list(widget.items)
+            if widgets:
+                draft["compression"] = {
+                    "preset": PRESET_LABELS[preset.get()],
+                    "threads": "auto" if threads.get() == AUTO_LABEL else int(threads.get()),
+                }
             return True
         return collect
+
+    def _compression(self):
+        current = self.draft.get("compression") or {}
+        section = self._section(
+            "Compactação", "Rápida: o backup termina antes e o arquivo fica maior. Máxima: arquivo menor, "
+            "mas o backup demora bem mais.")
+        label = next((k for k, v in PRESET_LABELS.items() if v == current.get("preset")), "Rápida")
+        preset = ui.segmented(section, list(PRESET_LABELS), lambda v: ui.highlight_segment(preset, v), label)
+        preset.pack(anchor="w", pady=(12, 4))
+
+        row = ui.plain(section)
+        row.pack(fill="x", pady=(10, 0))
+        ui.label(row, "Núcleos da CPU").pack(side="left")
+        threads = ui.menu(row, [AUTO_LABEL] + [str(n) for n in range(1, THREAD_LIMIT + 1)], width=170)
+        value = current.get("threads", "auto")
+        threads.set(AUTO_LABEL if not str(value).isdigit() else str(max(1, min(int(value), THREAD_LIMIT))))
+        threads.pack(side="left", padx=10)
+        hint = f"Este computador tem {CPU_CORES} núcleo(s)."
+        if THREAD_LIMIT < CPU_CORES:
+            hint += f" Esta versão de 32 bits usa no máximo {THREAD_LIMIT}."
+        elif THREAD_LIMIT > AUTO_THREADS:
+            hint += " Mais de 4 usa mais memória e deixa o computador mais lento durante o backup."
+        ui.label(section, hint, 12, color=ui.MUTED, wrap=620).pack(fill="x", pady=(6, 0))
+        return preset, threads
 
     def _schedule(self):
         draft, files = self.draft, self.draft["file_backup"]

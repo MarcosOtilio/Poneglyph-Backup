@@ -32,10 +32,14 @@ class DatabaseManager:
                 error_message TEXT
             )
         ''')
+        # Instalações 3.0 não têm a coluna de duração.
+        if "duration_seconds" not in [c[1] for c in cursor.execute("PRAGMA table_info(audit_logs)")]:
+            cursor.execute("ALTER TABLE audit_logs ADD COLUMN duration_seconds INTEGER")
         conn.commit()
         conn.close()
 
-    def log_event(self, database_name: str, status: str, file_size_bytes: int, integrity_check: str, error_message: str = ""):
+    def log_event(self, database_name: str, status: str, file_size_bytes: int, integrity_check: str, error_message: str = "",
+                  duration_seconds: int = None):
         """
         Gatilho transacional: Dados sensíveis (nomes e logs de erro interno do ODBC)
         são OBRIGATORIAMENTE blindados via Fernet antes do INSERT em disco.
@@ -46,9 +50,9 @@ class DatabaseManager:
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         cursor.execute('''
-            INSERT INTO audit_logs (database_name, status, file_size_bytes, integrity_check, error_message)
-            VALUES (?, ?, ?, ?, ?)
-        ''', (enc_db_name, status, file_size_bytes, integrity_check, enc_error_msg))
+            INSERT INTO audit_logs (database_name, status, file_size_bytes, integrity_check, error_message, duration_seconds)
+            VALUES (?, ?, ?, ?, ?, ?)
+        ''', (enc_db_name, status, file_size_bytes, integrity_check, enc_error_msg, duration_seconds))
         conn.commit()
         conn.close()
 
@@ -60,7 +64,7 @@ class DatabaseManager:
         conn = sqlite3.connect(self.db_path)
         cursor = conn.cursor()
         cursor.execute('''
-            SELECT id, datetime(timestamp, 'localtime'), database_name, status, file_size_bytes, integrity_check, error_message 
+            SELECT id, datetime(timestamp, 'localtime'), database_name, status, file_size_bytes, integrity_check, error_message, duration_seconds
             FROM audit_logs ORDER BY timestamp DESC, id DESC LIMIT ?
         ''', (limit,))
         rows = cursor.fetchall()
@@ -82,7 +86,8 @@ class DatabaseManager:
                 "status": row[3],
                 "file_size_bytes": row[4],
                 "integrity_check": row[5],
-                "error_message": decrypt(row[6])
+                "error_message": decrypt(row[6]),
+                "duration_seconds": row[7],
             })
             
         return decrypted_logs

@@ -41,3 +41,12 @@ completo só vence junto com os seus incrementais.
 
 `config.json` e `config.json.bak`, `poneglyph_audit.db`, `schedule_state.json`, `work\tmp` (dumps temporários, apagados ao iniciar),
 `work\SafetyBackups` (últimas três cópias de cada banco substituído) e `updates`.
+
+## Publicar uma versão
+
+1. Mude `APP_VERSION` em `src/version.py` e `latest_version` em `update-manifest.json` (usado só pelas versões 2.x).
+2. Rode `build.bat` e teste o instalador em uma máquina que não seja de produção.
+3. Crie a release com a tag `vX.Y.Z` e anexe `PoneglyphBackup_Setup.exe` **com esse nome exato**. Marque-a como *latest*.
+
+Os computadores com atualização automática instalam a versão em até seis horas. Uma release com defeito chega a todos: use
+*pre-release* para testar antes, porque o atualizador a ignora.

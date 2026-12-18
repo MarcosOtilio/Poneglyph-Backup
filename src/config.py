@@ -8,6 +8,7 @@ from datetime import datetime
 from src.core.paths import base_dir, db_package_name, file_package_name
 from src.core.scheduler import RETENTION_TYPES
 from src.core.security import SecurityManager
+from src.storage.package import PRESETS
 
 DEFAULT_CONFIG = {
     "theme": "System",
@@ -38,11 +39,11 @@ DEFAULT_PROFILE = {
     "gfs_daily": 7,
     "gfs_weekly": 4,
     "gfs_monthly": 12,
+    "compression": {"preset": "rapida", "threads": "auto"},
     "file_backup": {
         "enabled": False,
         "sources": [],
         "destinations": [],
-        "compression_level": 15,
         "incremental_schedules": [],
         "full_schedules": {},
         "retention_full_qty": 5,
@@ -116,9 +117,23 @@ class ConfigManager:
         for i, conn in enumerate(data["connections"]):
             conn["name"] = unique_name(conn.get("name") or f"Perfil {i + 1}", names)
             names.append(conn["name"])
+            if "compression" not in conn:
+                conn["compression"] = {"preset": ConfigManager._old_preset(conn), "threads": "auto"}
+            if isinstance(conn.get("file_backup"), dict):
+                conn["file_backup"].pop("compression_level", None)
             kind = conn.get("retention_type", "Quantidade")
             conn["retention_type"] = RETENTION_TYPES.get(kind, kind)
         return data
+
+    @staticmethod
+    def _old_preset(conn: dict) -> str:
+        """Até a 3.0 os bancos usavam o nível 3 e as pastas o 15: mantém o de quem só copia pastas."""
+        files = conn.get("file_backup") or {}
+        only_files = not conn.get("db_backup_enabled", True) and files.get("enabled", True) and files.get("sources")
+        if not only_files:
+            return "rapida"
+        level = files.get("compression_level", 15)
+        return min(PRESETS, key=lambda name: abs(PRESETS[name] - level))
 
     def reload_if_changed(self) -> bool:
         """Aplica mudanças feitas pela linha de comando enquanto o app está aberto."""

@@ -1,15 +1,27 @@
 {
   "schema_version": 1,
   "app": "Poneglyph Backup",
-  "latest_version": "3.0.0",
+  "latest_version": "3.1.0",
   "minimum_supported_version": "2.0.0",
-  "release_date": "2026-12-13",
+  "release_date": "2026-12-18",
   "release_url": "https://github.com/MarcosOtilio/Poneglyph-Backup/releases/latest",
   "download_url": "https://github.com/MarcosOtilio/Poneglyph-Backup/releases/latest",
   "sha256": "",
   "critical": true,
   "channel": "stable",
   "changelog": [
+    {
+      "version": "3.1.0",
+      "date": "2026-12-18",
+      "title": "Compactação configurável, versão 64 bits e duração no Histórico",
+      "items": [
+        "Cada perfil escolhe a compactação: Rápida, Equilibrada ou Máxima, e quantos núcleos da CPU usar.",
+        "A compactação usa vários núcleos ao mesmo tempo e o backup termina antes.",
+        "O instalador traz as versões 32 e 64 bits e instala a certa para o Windows.",
+        "O Histórico mostra quanto tempo cada backup levou.",
+        "A exportação de perfis leva os ajustes de compactação."
+      ]
+    },
     {
       "version": "3.0.0",
       "date": "2026-12-13",

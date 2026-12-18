@@ -35,6 +35,8 @@ class LocalStorageEngine:
         extras: List[str] = None,
         engine_type: str = "SQL Server",
         database_names: List[str] = None,
+        level: int = 3,
+        threads: int = 1,
     ) -> List[str]:
         """Grava o pacote e apaga os dumps. Avisos que não impediram o backup ficam em self.problems."""
         database_names = database_names or []
@@ -64,7 +66,7 @@ class LocalStorageEngine:
             ],
         }
         try:
-            with write_package(package, level=3) as tar:
+            with write_package(package, level, threads) as tar:
                 add_manifest(tar, PONEGLYPH_MANIFEST_NAME, manifest)
                 for source in source_files:
                     tar.add(source, arcname=os.path.basename(source))

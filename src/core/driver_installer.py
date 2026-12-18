@@ -65,11 +65,10 @@ class ODBCDriverInstaller:
         is_64 = cls.is_64bit_os()
         driver_18_name = "ODBC Driver 18 for SQL Server"
 
-        # 1. Todo ambiente (seja OS 32 ou 64) precisa do driver 32-bit (x86)
-        # porque o Poneglyph é um aplicativo de 32-bits compilado em Python x86.
+        # 1. O driver 32-bit (x86) atende o build 32-bit do Poneglyph, usado em Windows 32-bit.
         install_x86 = not cls.is_driver_registered(driver_18_name, use_64bit_registry=False)
 
-        # 2. Se o OS for 64-bit, também instalamos o x64 para o sistema por conformidade
+        # 2. Em Windows 64-bit o instalador põe o build 64-bit, que usa o driver x64.
         install_x64 = is_64 and not cls.is_driver_registered(driver_18_name, use_64bit_registry=True)
 
         if not install_x86 and not install_x64:

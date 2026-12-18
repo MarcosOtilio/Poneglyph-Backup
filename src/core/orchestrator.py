@@ -14,6 +14,7 @@ from src.drivers.file_backup import FileBackupEngine
 from src.drivers.mongo import MongoBackupEngine
 from src.drivers.sql_server import SQLServerBackupEngine
 from src.storage.local import LocalStorageEngine
+from src.storage.package import compression_settings
 
 SAFETY_COPIES = 3
 
@@ -32,6 +33,15 @@ def make_driver(conn: dict, database: str):
 
 def database_list(conn: dict) -> List[str]:
     return [d.strip() for d in conn.get("database", "").split(",") if d.strip()]
+
+
+def format_elapsed(seconds) -> str:
+    s = int(seconds)
+    if s < 60:
+        return f"{s}s"
+    if s < 3600:
+        return f"{s // 60}m {s % 60}s"
+    return f"{s // 3600}h {s % 3600 // 60}m {s % 60}s"
 
 
 class Orchestrator:
@@ -58,15 +68,6 @@ class Orchestrator:
         logging.info("[%s] %s", new_state, message)
         if self.state_callback:
             self.state_callback(new_state, message)
-
-    @staticmethod
-    def _format_elapsed(seconds) -> str:
-        s = int(seconds)
-        if s < 60:
-            return f"{s}s"
-        if s < 3600:
-            return f"{s // 60}m {s % 60}s"
-        return f"{s // 3600}h {s % 3600 // 60}m {s % 60}s"
 
     def _start(self, name: str, task, wait: bool):
         """Roda a tarefa em segundo plano. Com wait=True (agenda), espera a operação atual terminar."""
@@ -236,8 +237,10 @@ class Orchestrator:
         try:
             self._change_state("PROGRESS", f"{name}: compactando e conferindo")
             storage = LocalStorageEngine()
+            level, threads = compression_settings(conn.get("compression"))
             paths = storage.save_backup(
-                dumps, db_package_name(name), conn.get("destinations", []), conn.get("extras", []), engine, dumped
+                dumps, db_package_name(name), conn.get("destinations", []), conn.get("extras", []), engine, dumped,
+                level, threads,
             )
         except Exception as exc:
             logging.exception("Falha ao gravar o pacote de %s", name)
@@ -249,13 +252,15 @@ class Orchestrator:
         if not failures:
             folders = [os.path.dirname(p) for p in paths]
             problems += self._purge_after_backup(conn, lambda: self.find_expired(conn, folders))
-        details = [f"Tempo: {self._format_elapsed(time.time() - started)}", "Gravado em:"] + paths
+        elapsed = int(time.time() - started)
+        details = [f"Tempo: {format_elapsed(elapsed)}", "Gravado em:"] + paths
         if problems:
             details += ["", "Ressalvas:"] + problems
         size = os.path.getsize(paths[0])
         for database in dumped:
             self.db_manager.log_event(
-                f"{name} / {database}", "PARCIAL" if problems else "SUCESSO", size, "Backup", "\n".join(details)
+                f"{name} / {database}", "PARCIAL" if problems else "SUCESSO", size, "Backup", "\n".join(details),
+                elapsed,
             )
         return "FALHA" if failures else "PARCIAL" if problems else "SUCESSO"
 
@@ -273,13 +278,15 @@ class Orchestrator:
         started = time.time()
         self._change_state("PROGRESS", f"{name}: copiando arquivos")
         engine = FileBackupEngine()
+        level, threads = compression_settings(conn.get("compression"))
         try:
             paths = engine.execute_backup(
                 sources=config.get("sources", []),
                 destinations=config.get("destinations", []),
                 backup_type=backup_type,
                 profile_name=name,
-                compression_level=int(config.get("compression_level", 15)),
+                compression_level=level,
+                threads=threads,
             )
         except Exception as exc:
             logging.exception("Falha no backup de arquivos de %s", name)
@@ -290,11 +297,12 @@ class Orchestrator:
         folders = [os.path.dirname(p) for p in paths]
         problems += self._purge_after_backup(conn, lambda: self.find_expired_files(conn, folders))
         kind = "Completo" if engine.backup_type == "full" else "Incremental"
-        details = [f"{kind} | Tempo: {self._format_elapsed(time.time() - started)}", "Gravado em:"] + paths
+        elapsed = int(time.time() - started)
+        details = [f"{kind} | Tempo: {format_elapsed(elapsed)}", "Gravado em:"] + paths
         if problems:
             details += ["", f"Ressalvas ({len(problems)}):"] + problems[:200]
         status = "PARCIAL" if problems else "SUCESSO"
-        self.db_manager.log_event(f"{name} / Arquivos", status, os.path.getsize(paths[0]), "Backup", "\n".join(details))
+        self.db_manager.log_event(f"{name} / Arquivos", status, os.path.getsize(paths[0]), "Backup", "\n".join(details), elapsed)
         return status
 
     def execute_profile_backup(self, conn: dict):

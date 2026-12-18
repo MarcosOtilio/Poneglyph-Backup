@@ -11,6 +11,8 @@ class SecurityManager:
 
     REGISTRY_PATH = r"Software\PoneglyphBackup"
     KEY_NAME = "MasterKey"
+    # Sempre a área de 32 bits (WOW6432Node), onde as versões 32-bit gravaram: o build 64-bit precisa achar a mesma chave.
+    VIEW = winreg.KEY_WOW64_32KEY
 
     def __init__(self):
         self._fernet = None
@@ -18,16 +20,16 @@ class SecurityManager:
 
     def _initialize_key(self):
         try:
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH, 0, winreg.KEY_READ) as key:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH, 0, winreg.KEY_READ | self.VIEW) as key:
                 master_key, _ = winreg.QueryValueEx(key, self.KEY_NAME)
         except FileNotFoundError:
             logging.warning("Chave mestra não encontrada. Gerando uma nova.")
             master_key = Fernet.generate_key().decode("ascii")
-            with winreg.CreateKey(winreg.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH):
+            with winreg.CreateKeyEx(winreg.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH, 0, winreg.KEY_WRITE | self.VIEW):
                 pass
             # Restringe antes de gravar, para a chave nunca ficar legível por usuários comuns.
             self._restrict_registry_key()
-            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH, 0, winreg.KEY_SET_VALUE) as key:
+            with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH, 0, winreg.KEY_SET_VALUE | self.VIEW) as key:
                 winreg.SetValueEx(key, self.KEY_NAME, 0, winreg.REG_SZ, master_key)
         else:
             # Instalações 2.x deixaram a chave legível por qualquer usuário da máquina.
@@ -47,7 +49,8 @@ class SecurityManager:
                     win32security.ACL_REVISION, win32con.CONTAINER_INHERIT_ACE, win32con.KEY_ALL_ACCESS, sid
                 )
             handle = win32api.RegOpenKeyEx(
-                win32con.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH, 0, win32con.READ_CONTROL | win32con.WRITE_DAC
+                win32con.HKEY_LOCAL_MACHINE, self.REGISTRY_PATH, 0,
+                win32con.READ_CONTROL | win32con.WRITE_DAC | self.VIEW,
             )
             try:
                 win32security.SetSecurityInfo(

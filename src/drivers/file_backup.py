@@ -218,8 +218,9 @@ class FileBackupEngine:
         destinations: List[str] = None,
         backup_type: str = "full",
         profile_name: str = "files",
-        compression_level: int = 15,
+        compression_level: int = 3,
         source_dir: str = None,
+        threads: int = 1,
     ) -> List[str]:
         """
         Grava o pacote em cada destino e retorna os caminhos.
@@ -256,7 +257,7 @@ class FileBackupEngine:
         body = os.path.join(folder, filename + ".body.tmp")
         package = os.path.join(folder, filename + ".package.tmp")
         try:
-            with write_package(body, compression_level) as tar:
+            with write_package(body, compression_level, threads) as tar:
                 for source, label in self._label_sources(sources):
                     if not os.path.exists(source):
                         self.problems.append(f"Origem não encontrada: {source}")
